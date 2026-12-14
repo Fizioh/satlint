@@ -44,6 +44,7 @@ dev = [
 
 [project.scripts]
 satlint = "satlint.cli:main"
+satlint-consistency = "satlint.consistency:main"
 
 [project.urls]
 Homepage = "https://github.com/Fizioh/satlint"

@@ -120,6 +120,19 @@ Every figure satlint publishes comes from a report in `docs/validation/`, with a
 committed before the measurement and a single command to reproduce it. A disappointing
 result is published as is. No report yet.
 
+The uncertainty corridor will rest on how fast orbital elements lose accuracy with age. The
+`satlint-consistency` command measures it with the usual method: propagate older elements to
+the epoch of newer ones and compare, split into in-track, cross-track and radial errors.
+
+```bash
+satlint-consistency old.tle new.tle --output differences.csv
+```
+
+It prints the median and 95th percentile of each component by age bin. The newer elements
+stand in for the truth, so these figures are a lower bound. The live data workflow runs it
+on SatChecker snapshots 1 to 14 days apart; its numbers stay in the run summary until a
+validation report uses them.
+
 ## What satlint does not do (yet)
 
 - No detection yet: `predict` says where trails are expected, not whether they are there.
