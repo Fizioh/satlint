@@ -88,3 +88,14 @@ def test_a_streak_crossing_the_whole_image_reaches_its_edges():
     xs = sorted([s.x0, s.x1])
     assert xs[0] < 2
     assert xs[1] > 597
+
+
+def test_a_nebula_is_not_a_streak():
+    image = noisy_image((400, 600))
+    rows, cols = np.indices(image.shape)
+    # A bright, wide glow over a quarter of the image, like a nebula or a galaxy.
+    image += 400.0 * np.exp(-0.5 * (((cols - 450) ** 2 + (rows - 300) ** 2) / 90.0**2))
+    assert hough(image) == []
+    add_streak(image, 20, 20, 580, 120, peak=60.0)
+    (s,) = hough(image)
+    assert abs(s.angle_deg - math.degrees(math.atan2(100, 560))) < 1.0

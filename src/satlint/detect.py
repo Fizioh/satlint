@@ -14,6 +14,7 @@ other packages can add their own through the
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.metadata import entry_points
@@ -74,6 +75,34 @@ def background(data: np.ndarray) -> tuple[float, float]:
     return float(median), float(std)
 
 
+def subtract_local_background(data: np.ndarray, box: int = 32) -> tuple[np.ndarray, float]:
+    """``data`` minus a smooth background (medians of ``box``-pixel blocks, interpolated),
+    with non-finite pixels set to 0, and the noise left once it is removed.
+
+    Nebulae, galaxies and gradients are tens of pixels wide or more: removing them before
+    thresholding keeps them from being taken for streaks, which are a few pixels wide.
+    """
+    data = np.asarray(data, dtype=float)
+    ny, nx = data.shape
+    by, bx = max(1, -(-ny // box)), max(1, -(-nx // box))
+    padded = np.full((by * box, bx * box), np.nan)
+    padded[:ny, :nx] = data
+    blocks = padded.reshape(by, box, bx, box).transpose(0, 2, 1, 3).reshape(by, bx, -1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # blocks with no finite pixel
+        medians = np.nanmedian(blocks, axis=2)
+    fill = np.nanmedian(medians) if np.isfinite(medians).any() else 0.0
+    medians = np.where(np.isfinite(medians), medians, fill)
+    # Bilinear interpolation of the block medians, placed at the block centres.
+    cy = (np.arange(by) + 0.5) * box - 0.5
+    cx = (np.arange(bx) + 0.5) * box - 0.5
+    rows = np.array([np.interp(np.arange(nx), cx, m) for m in medians])
+    smooth = np.array([np.interp(np.arange(ny), cy, rows[:, j]) for j in range(nx)]).T
+    clean = np.where(np.isfinite(data), data - smooth, 0.0)
+    _, std = background(np.where(np.isfinite(data), clean, np.nan))
+    return clean, std
+
+
 def hough(
     data: np.ndarray,
     *,
@@ -97,11 +126,9 @@ def hough(
             "the hough detector needs scikit-image: pip install 'satlint[hough]'"
         ) from exc
 
-    data = np.asarray(data, dtype=float)
-    median, std = background(data)
+    clean, std = subtract_local_background(data)
     if not std > 0:
         return []
-    clean = np.where(np.isfinite(data), data - median, 0.0)
     bright = opening(clean > threshold_sigma * std, disk(1))
     segments = probabilistic_hough_line(
         bright,
@@ -238,22 +265,34 @@ def _rho(group, theta):
 
 
 def _snr(clean: np.ndarray, std: float, x0, y0, x1, y1, half_width: int = 1) -> float:
-    """Sum of the background-subtracted pixels along the segment over the expected noise."""
+    """Signal along the segment, above the level just beside it, over the expected noise.
+
+    The level beside it is the median of two bands 6 to 8 pixels away on each side: what
+    stands out from its surroundings over a few pixels is a streak; a wide glow is not.
+    """
     n = max(int(math.hypot(x1 - x0, y1 - y0)), 1)
     xs = np.linspace(x0, x1, n + 1)
     ys = np.linspace(y0, y1, n + 1)
     nx, ny = -(y1 - y0) / n, (x1 - x0) / n
     norm = math.hypot(nx, ny) or 1.0
     nx, ny = nx / norm, ny / norm
-    pixels = set()
-    for k in range(-half_width, half_width + 1):
-        cols = np.rint(xs + k * nx).astype(int)
-        rows = np.rint(ys + k * ny).astype(int)
-        ok = (rows >= 0) & (rows < clean.shape[0]) & (cols >= 0) & (cols < clean.shape[1])
-        pixels.update(zip(rows[ok].tolist(), cols[ok].tolist(), strict=True))
-    if not pixels:
+
+    def band(offsets):
+        pixels = set()
+        for k in offsets:
+            cols = np.rint(xs + k * nx).astype(int)
+            rows = np.rint(ys + k * ny).astype(int)
+            ok = (rows >= 0) & (rows < clean.shape[0]) & (cols >= 0) & (cols < clean.shape[1])
+            pixels.update(zip(rows[ok].tolist(), cols[ok].tolist(), strict=True))
+        if not pixels:
+            return np.array([])
+        rows, cols = np.array(list(pixels)).T
+        # Each pixel counts for at most 5 sigma, so a few stars do not make a streak.
+        return np.minimum(clean[rows, cols], 5.0 * std)
+
+    core = band(range(-half_width, half_width + 1))
+    if not len(core):
         return 0.0
-    rows, cols = np.array(list(pixels)).T
-    # Each pixel counts for at most 5 sigma, so a few stars on a line do not make a streak.
-    values = np.minimum(clean[rows, cols], 5.0 * std)
-    return float(values.sum() / (std * math.sqrt(len(pixels))))
+    side = band([-8, -7, -6, 6, 7, 8])
+    level = float(np.median(side)) if len(side) else 0.0
+    return float((core - level).sum() / (std * math.sqrt(len(core))))
