@@ -54,6 +54,9 @@ demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects che
   `--site LAT,LON,HEIGHT`.
 - `--elements FILE` uses a two- or three-line element file instead of downloading elements
   (see [Configuration](#configuration)), which also lets satlint run offline.
+- `--png FILE` also draws the image with the predicted tracks, to check them by eye
+  (orange: sunlit, blue: in the Earth's shadow); it needs the `plot` extra
+  (`pip install "satlint[plot]"`).
 - `--json` prints the full result, `--hdu N` picks an extension, `--step S` sets the sampling
   step in seconds (default 1). Input errors exit with status 2 and a message.
 - Space-based observatories such as HST are not supported yet.

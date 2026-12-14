@@ -108,3 +108,13 @@ def test_missing_element_file(image_on_satellite, tmp_path, capsys):
     missing = tmp_path / "missing.tle"
     assert main(["predict", str(image_on_satellite), "--elements", str(missing)]) == 2
     assert "missing.tle" in capsys.readouterr().err
+
+
+def test_predict_png(image_on_satellite, elements_file, tmp_path):
+    pytest.importorskip("matplotlib")
+    png = tmp_path / "tracks.png"
+    code = main(
+        ["predict", str(image_on_satellite), "--elements", str(elements_file), "--png", str(png)]
+    )
+    assert code == 0
+    assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
