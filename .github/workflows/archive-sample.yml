@@ -1,0 +1,27 @@
+name: Archive sample
+
+# Downloads a small sample of real ZTF science images from IRSA, runs satlint on them and
+# keeps the results (JSON reports, PNG overlays, streak catalogues) as workflow artifacts.
+# The images themselves are not kept. Runs by hand and on pull requests that change it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/archive-sample.yml
+      - scripts/ztf_sample.py
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Query IRSA for ZTF science images
+        run: |
+          set -x
+          base="https://irsa.ipac.caltech.edu/ibe/search/ztf/products/sci"
+          curl -sS --max-time 120 "$base?POS=10.68,41.27&ct=csv&WHERE=obsjd>2460676.5+AND+obsjd<2460690.5" -o q.csv || true
+          wc -l q.csv; head -c 3000 q.csv
