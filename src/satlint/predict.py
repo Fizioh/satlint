@@ -167,6 +167,8 @@ def _clip_track(exposure, ra, dec, sep, times, nx, ny) -> list[Segment]:
     y = np.full(ra.shape, np.nan)
     if usable.any():
         x[usable], y[usable] = exposure.wcs.world_to_pixel_values(ra[usable], dec[usable])
+        # A distortion model (TPV, SIP) can fail to invert far outside the image.
+        usable &= np.isfinite(x) & np.isfinite(y)
     xmin, xmax, ymin, ymax = -0.5, nx - 0.5, -0.5, ny - 0.5
     segments: list[Segment] = []
     for k in range(len(ra) - 1):

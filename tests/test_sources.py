@@ -242,3 +242,17 @@ def test_spacetrack_refused_login_is_explained_without_the_password(tmp_path, mo
     with pytest.raises(SourceError, match="login refused") as info:
         elements_for(RECENT, client=fake.client(), now=NOW, cache_dir=tmp_path)
     assert "not-a-real-password" not in str(info.value)
+
+
+def test_a_timeout_is_retried_once(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, text=satchecker_text([synthetic_elements(70001)]))
+
+    sets = elements_for(OLD, client=Fake(handler).client(), now=NOW, cache_dir=tmp_path)
+    assert len(calls) == 2
+    assert [es.norad_id for es in sets] == [70001]
