@@ -99,8 +99,10 @@ def _search(clean, std, x0, y0, x1, y1, max_offset_px, psf_sigma_px, min_snr):
     if line is None:
         return None
     candidate = Streak(*line, snr, NAME)
-    refined = _refine_ends(clean, std, candidate)
-    s = refined if refined is not None else candidate
+    # The profile already proved the trail; the ends are where its signal is along the line.
+    s = _refine_ends(clean, std, candidate, from_peak=True, min_median_sigma=0.0)
+    if s is None:
+        return None
     return Streak(s.x0, s.y0, s.x1, s.y1, snr, NAME)
 
 

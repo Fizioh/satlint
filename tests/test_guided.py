@@ -39,4 +39,14 @@ def test_trail_shifted_along_the_track_is_still_found():
     image = add_streak(noisy_image(), 300, 200, 590, 300, peak=20.0)
     # Predicted on the same line, but only over its first half (crossing earlier).
     (s,) = along_tracks(image, [track(10, 100, 300, 200)])
-    assert math.dist((s.x1, s.y1), (590, 300)) < 25 or math.dist((s.x0, s.y0), (590, 300)) < 25
+    ends = sorted([(s.x0, s.y0), (s.x1, s.y1)])
+    assert math.dist(ends[0], (300, 200)) < 10
+    assert math.dist(ends[1], (590, 300)) < 10
+
+
+def test_a_trail_on_part_of_the_line_is_not_stretched_across_the_image():
+    image = add_streak(noisy_image(), 20, 100, 250, 182, peak=40.0)
+    (s,) = along_tracks(image, [track(20, 100, 580, 300)])
+    ends = sorted([(s.x0, s.y0), (s.x1, s.y1)])
+    assert math.dist(ends[0], (20, 100)) < 10
+    assert math.dist(ends[1], (250, 182)) < 10
