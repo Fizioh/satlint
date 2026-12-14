@@ -34,6 +34,14 @@ jobs:
         run: |
           uv venv --python 3.13
           uv pip install -e ".[dev]"
+      - name: Probe SatChecker (temporary diagnostic)
+        continue-on-error: true
+        run: |
+          base="https://satchecker.cps.iau.org/tools/tles-at-epoch/?epoch=2460827.75"
+          for q in "&page=1&per_page=10" "&page=1&per_page=100" "&page=1&per_page=500" "&format=txt" "&format=zip"; do
+            curl -sS --max-time 300 -o out.bin -w "$q -> %{http_code} %{content_type} %{size_download} bytes in %{time_total} s\n" "$base$q" || echo "$q -> curl failed"
+            head -c 300 out.bin | tr -d '\000' ; echo
+          done
       - name: Live checks
         env:
           SATLINT_LIVE: "1"
