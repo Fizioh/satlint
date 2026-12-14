@@ -61,6 +61,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="write a FITS mask (1 on the detected streaks) with the WCS of the image",
     )
+    lint.add_argument(
+        "--catalog",
+        type=Path,
+        metavar="FILE",
+        help='write the streak catalogue: .parquet (needs "satlint[parquet]") or .vot',
+    )
     return parser
 
 
@@ -162,6 +168,10 @@ def _lint(args: argparse.Namespace) -> int:
             fits.PrimaryHDU(streak_mask(data.shape, streaks), header=header).writeto(
                 args.mask, overwrite=True
             )
+        if args.catalog:
+            from satlint.catalog import catalogue, write_catalogue
+
+            write_catalogue(catalogue(exposure, matches, args.detector), args.catalog)
     except _input_errors() as exc:
         print(f"satlint lint: {exc}", file=sys.stderr)
         return EXIT_INPUT_ERROR
