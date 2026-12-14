@@ -1,0 +1,243 @@
+"""Streak detectors behind one interface.
+
+A detector takes an image (a 2-D array) and returns the streaks it found, as segments in
+pixel coordinates. Detectors are plugins: satlint ships ``hough`` (needs the ``hough``
+extra, scikit-image), and other packages can add their own through the
+``satlint.detectors`` entry point group, with a callable that has the same signature as
+:func:`hough`.
+
+    from satlint.detect import detector
+    streaks = detector("hough")(data)
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from importlib.metadata import entry_points
+
+import numpy as np
+from astropy.stats import sigma_clipped_stats
+
+
+@dataclass(frozen=True)
+class Streak:
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    snr: float  # integrated signal along the streak over the noise of the same pixels
+    detector: str
+
+    @property
+    def length_px(self) -> float:
+        return math.hypot(self.x1 - self.x0, self.y1 - self.y0)
+
+    @property
+    def angle_deg(self) -> float:
+        """Direction in [0, 180), from the x axis toward the y axis."""
+        return math.degrees(math.atan2(self.y1 - self.y0, self.x1 - self.x0)) % 180.0
+
+
+Detector = Callable[..., list[Streak]]
+
+
+class DetectorError(RuntimeError):
+    """A detector is unknown, or its optional dependency is not installed."""
+
+
+def available() -> list[str]:
+    """Names of the detectors that can be loaded."""
+    return sorted({"hough", *(ep.name for ep in entry_points(group="satlint.detectors"))})
+
+
+def detector(name: str) -> Detector:
+    """The detector called ``name``: built in, or from the ``satlint.detectors`` entry points."""
+    if name == "hough":
+        return hough
+    for ep in entry_points(group="satlint.detectors"):
+        if ep.name == name:
+            return ep.load()
+    raise DetectorError(f"unknown detector {name!r}; available: {', '.join(available())}")
+
+
+def background(data: np.ndarray) -> tuple[float, float]:
+    """Sigma-clipped median and standard deviation of the finite pixels."""
+    finite = data[np.isfinite(data)]
+    _, median, std = sigma_clipped_stats(finite, sigma=3.0, maxiters=5)
+    return float(median), float(std)
+
+
+def hough(
+    data: np.ndarray,
+    *,
+    threshold_sigma: float = 2.0,
+    min_length_px: float = 50.0,
+    min_snr: float = 10.0,
+    line_gap_px: int = 10,
+    seed: int = 0,
+) -> list[Streak]:
+    """Straight streaks found by a probabilistic Hough transform on the bright pixels.
+
+    Pixels more than ``threshold_sigma`` above the background are kept, isolated ones are
+    dropped, the Hough transform proposes segments, collinear segments are merged, and a
+    streak is kept when its integrated signal-to-noise ratio reaches ``min_snr``.
+    """
+    try:
+        from skimage.morphology import disk, opening
+        from skimage.transform import probabilistic_hough_line
+    except ImportError as exc:  # pragma: no cover - depends on the environment
+        raise DetectorError(
+            "the hough detector needs scikit-image: pip install 'satlint[hough]'"
+        ) from exc
+
+    data = np.asarray(data, dtype=float)
+    median, std = background(data)
+    if not std > 0:
+        return []
+    clean = np.where(np.isfinite(data), data - median, 0.0)
+    bright = opening(clean > threshold_sigma * std, disk(1))
+    segments = probabilistic_hough_line(
+        bright,
+        threshold=10,
+        line_length=int(min_length_px // 2),
+        line_gap=line_gap_px,
+        rng=seed,
+    )
+    # Collinear pieces of one faint streak are joined, then the whole is scored.
+    candidates = [
+        Streak(float(x0), float(y0), float(x1), float(y1), 0.0, "hough")
+        for (x0, y0), (x1, y1) in _merge_collinear(segments)
+    ]
+    streaks = []
+    joined = _join_along(sorted(candidates, key=lambda c: -c.length_px))
+    refined = [r for c in joined if (r := _refine_ends(clean, std, c)) is not None]
+    for c in _join_along(sorted(refined, key=lambda c: -c.length_px)):
+        snr = _snr(clean, std, c.x0, c.y0, c.x1, c.y1)
+        if c.length_px >= min_length_px and snr >= min_snr:
+            streaks.append(Streak(c.x0, c.y0, c.x1, c.y1, snr, "hough"))
+    return sorted(streaks, key=lambda s: -s.snr)
+
+
+def _join_along(streaks: list[Streak], offset_px: float = 6.0):
+    """Join each streak lying along a longer one into it, spanning both."""
+    kept: list[Streak] = []
+    for s in streaks:
+        for i, k in enumerate(kept):
+            if _lies_along(s, k, offset_px):
+                ux, uy = (k.x1 - k.x0) / k.length_px, (k.y1 - k.y0) / k.length_px
+                ends = sorted(
+                    [(k.x0, k.y0), (k.x1, k.y1), (s.x0, s.y0), (s.x1, s.y1)],
+                    key=lambda p: (p[0] - k.x0) * ux + (p[1] - k.y0) * uy,
+                )
+                (ax, ay), (bx, by) = ends[0], ends[-1]
+                kept[i] = Streak(ax, ay, bx, by, 0.0, k.detector)
+                break
+        else:
+            kept.append(s)
+    return kept
+
+
+def _refine_ends(clean: np.ndarray, std: float, s: Streak, window: int = 21) -> Streak | None:
+    """Move the ends of a streak to where its signal starts and stops along its line.
+
+    The line is followed across the whole image, the signal in a 3-pixel band is smoothed
+    over ``window`` pixels, and the ends are those of the run above 3 times the noise of
+    that average that contains the middle of the detection. Returns None when the signal
+    is not continuous along the streak (stars in a row): the median of the band along it
+    must stand above the noise.
+    """
+    h, w = clean.shape
+    ux, uy = (s.x1 - s.x0) / s.length_px, (s.y1 - s.y0) / s.length_px
+    reach = math.hypot(h, w)
+    t = np.arange(-reach, reach + s.length_px, 1.0)
+    xs, ys = s.x0 + t * ux, s.y0 + t * uy
+    inside = (xs >= 0) & (xs <= w - 1) & (ys >= 0) & (ys <= h - 1)
+    t, xs, ys = t[inside], xs[inside], ys[inside]
+    if len(t) < window:
+        return None
+    band = np.zeros(len(t))
+    for k in (-1, 0, 1):
+        cols = np.clip(np.rint(xs - k * uy).astype(int), 0, w - 1)
+        rows = np.clip(np.rint(ys + k * ux).astype(int), 0, h - 1)
+        band += np.minimum(clean[rows, cols], 5.0 * std)
+    smooth = np.convolve(band / 3.0, np.ones(window) / window, mode="same")
+    above = smooth > 3.0 * std / math.sqrt(3 * window)
+    middle = int(np.argmin(np.abs(t - s.length_px / 2)))
+    if not above[middle]:
+        return None
+    lo = middle
+    while lo > 0 and above[lo - 1]:
+        lo -= 1
+    hi = middle
+    while hi < len(t) - 1 and above[hi + 1]:
+        hi += 1
+    # The smoothing spreads the signal by half a window on each side, except where the
+    # run reaches the edge of the image: the trail may simply go on beyond it.
+    half = window // 2
+    if lo > 0:
+        lo = min(lo + half, middle)
+    if hi < len(t) - 1:
+        hi = max(hi - half, middle)
+    if np.median(band[lo : hi + 1] / 3.0) < 1.5 * std / math.sqrt(3):
+        return None
+    return Streak(float(xs[lo]), float(ys[lo]), float(xs[hi]), float(ys[hi]), s.snr, s.detector)
+
+
+def _lies_along(s: Streak, k: Streak, offset_px: float) -> bool:
+    # A short piece of a wide streak can be a few degrees off its direction, so only
+    # the distance of its two ends from the longer streak's line is checked.
+    ux, uy = (k.x1 - k.x0) / k.length_px, (k.y1 - k.y0) / k.length_px
+    for x, y in ((s.x0, s.y0), (s.x1, s.y1)):
+        if abs((x - k.x0) * uy - (y - k.y0) * ux) > offset_px:
+            return False
+    return True
+
+
+def _merge_collinear(segments, angle_tol_deg: float = 3.0, offset_tol_px: float = 4.0):
+    """Group segments on the same line and return the extreme ends of each group."""
+    groups: list[dict] = []
+    for (x0, y0), (x1, y1) in segments:
+        theta = math.atan2(y1 - y0, x1 - x0) % math.pi
+        # Distance of the line from the origin, measured along its normal.
+        rho = -x0 * math.sin(theta) + y0 * math.cos(theta)
+        for g in groups:
+            dtheta = abs(theta - g["theta"])
+            dtheta = min(dtheta, math.pi - dtheta)
+            if math.degrees(dtheta) <= angle_tol_deg and abs(rho - _rho(g, theta)) <= offset_tol_px:
+                g["points"] += [(x0, y0), (x1, y1)]
+                break
+        else:
+            groups.append({"theta": theta, "points": [(x0, y0), (x1, y1)]})
+    for g in groups:
+        ux, uy = math.cos(g["theta"]), math.sin(g["theta"])
+        ends = sorted(g["points"], key=lambda p: p[0] * ux + p[1] * uy)
+        yield ends[0], ends[-1]
+
+
+def _rho(group, theta):
+    x, y = group["points"][0]
+    return -x * math.sin(theta) + y * math.cos(theta)
+
+
+def _snr(clean: np.ndarray, std: float, x0, y0, x1, y1, half_width: int = 1) -> float:
+    """Sum of the background-subtracted pixels along the segment over the expected noise."""
+    n = max(int(math.hypot(x1 - x0, y1 - y0)), 1)
+    xs = np.linspace(x0, x1, n + 1)
+    ys = np.linspace(y0, y1, n + 1)
+    nx, ny = -(y1 - y0) / n, (x1 - x0) / n
+    norm = math.hypot(nx, ny) or 1.0
+    nx, ny = nx / norm, ny / norm
+    pixels = set()
+    for k in range(-half_width, half_width + 1):
+        cols = np.rint(xs + k * nx).astype(int)
+        rows = np.rint(ys + k * ny).astype(int)
+        ok = (rows >= 0) & (rows < clean.shape[0]) & (cols >= 0) & (cols < clean.shape[1])
+        pixels.update(zip(rows[ok].tolist(), cols[ok].tolist(), strict=True))
+    if not pixels:
+        return 0.0
+    rows, cols = np.array(list(pixels)).T
+    # Each pixel counts for at most 5 sigma, so a few stars on a line do not make a streak.
+    values = np.minimum(clean[rows, cols], 5.0 * std)
+    return float(values.sum() / (std * math.sqrt(len(pixels))))
