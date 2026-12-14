@@ -73,6 +73,8 @@ def inject(image: np.ndarray, trail: Trail, std: float) -> np.ndarray:
 def random_trail(rng: np.random.Generator, shape, peak_sigma: float) -> Trail:
     """A trail with a uniform direction, crossing a random part of the image."""
     ny, nx = shape
+    if math.hypot(nx - 1, ny - 1) < 1.2 * MIN_LENGTH_PX:
+        raise ValueError(f"image {ny}x{nx} too small for trails of {MIN_LENGTH_PX:g} px or more")
     while True:
         x0, x1 = rng.uniform(0, nx - 1, 2)
         y0, y1 = rng.uniform(0, ny - 1, 2)
@@ -81,21 +83,33 @@ def random_trail(rng: np.random.Generator, shape, peak_sigma: float) -> Trail:
             return t
 
 
-def on_line(s: Streak, t: Trail) -> bool:
+def tolerance_px(detector_name: str, shape) -> float:
+    """Distance across the trail allowed for a detection's ends.
+
+    The ``mrt`` detector works on an image reduced by blocks, so its ends are only known to
+    one reduced pixel: the tolerance grows with the reduction factor.
+    """
+    if detector_name == "mrt":
+        from satlint.mrt import MAX_SIDE_PX
+
+        return max(MAX_OFFSET_PX, float(math.ceil(max(shape) / MAX_SIDE_PX)) * 2.0)
+    return MAX_OFFSET_PX
+
+
+def on_line(s: Streak, t: Trail, tol_px: float = MAX_OFFSET_PX) -> bool:
     """Same direction, and both ends of the detection on the line of the trail."""
     d = abs(s.angle_deg - t.angle_deg)
     if min(d, 180.0 - d) > MAX_ANGLE_DEG:
         return False
     ux, uy = (t.x1 - t.x0) / t.length_px, (t.y1 - t.y0) / t.length_px
     return all(
-        abs((x - t.x0) * uy - (y - t.y0) * ux) <= MAX_OFFSET_PX
-        for x, y in ((s.x0, s.y0), (s.x1, s.y1))
+        abs((x - t.x0) * uy - (y - t.y0) * ux) <= tol_px for x, y in ((s.x0, s.y0), (s.x1, s.y1))
     )
 
 
-def recovers(s: Streak, t: Trail) -> bool:
+def recovers(s: Streak, t: Trail, tol_px: float = MAX_OFFSET_PX) -> bool:
     """On the line of the trail and covering at least half of it."""
-    if not on_line(s, t):
+    if not on_line(s, t, tol_px):
         return False
     ux, uy = (t.x1 - t.x0) / t.length_px, (t.y1 - t.y0) / t.length_px
     a = sorted(((s.x0 - t.x0) * ux + (s.y0 - t.y0) * uy, (s.x1 - t.x0) * ux + (s.y1 - t.y0) * uy))
@@ -129,6 +143,8 @@ def run(
     seed: int = 0,
 ) -> list[dict]:
     """One row per trial and detector."""
+    if trials < 1 or not peaks:
+        raise ValueError("at least one trial and one brightness are needed")
     rng = np.random.default_rng(seed)
     image = np.asarray(image, dtype=float)
     _, std = background(image)
@@ -148,12 +164,14 @@ def run(
                     if name == "matched-filter"
                     else (detector(name)(data))
                 )
-                hit = any(recovers(s, trail) for s in found)
-                partial = not hit and any(on_line(s, trail) for s in found)
+                tol = tolerance_px(name, image.shape)
+                hit = any(recovers(s, trail, tol) for s in found)
+                partial = not hit and any(on_line(s, trail, tol) for s in found)
                 new = [
                     s
                     for s in found
-                    if not on_line(s, trail) and not any(_same(s, b) for b in before.get(name, []))
+                    if not on_line(s, trail, tol)
+                    and not any(_same(s, b) for b in before.get(name, []))
                 ]
                 rows.append(
                     {
