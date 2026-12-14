@@ -2,7 +2,8 @@
 
 Run it with ``satlint-mcp`` (stdio, for desktop MCP clients). The tools read FITS images
 from the local disk, only under the folder given with ``--root`` (default: the current
-folder), and never write anything.
+folder), and never change them. Without an element file they download orbital elements
+into the satlint cache, like the command line.
 """
 
 from __future__ import annotations
@@ -127,7 +128,7 @@ def create_server(root: str | Path = ".") -> MCPServer:
         Returns the prediction, then each detected streak (ends in pixels, length,
         signal-to-noise ratio, detector, status 'matched' or 'unmatched', and for a match
         the NORAD id and name), and the NORAD ids of predicted tracks not detected.
-        Nothing is written to disk.
+        The image is not changed and no mask or catalogue is written.
         """
         exposure, elements, tracks = call(
             run.predict_image,
