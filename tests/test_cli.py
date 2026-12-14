@@ -1,14 +1,11 @@
 import json
 
 import pytest
-from astropy.time import TimeDelta
 
 from satlint import __version__
 from satlint.cli import main
-from satlint.elements import to_tle
 
-from .orbits import synthetic_elements
-from .test_predict import SAT, _first_high_pass, _radec_at
+from .test_predict import SAT
 
 
 def test_version(capsys):
@@ -21,31 +18,6 @@ def test_version(capsys):
 def test_no_command_prints_help(capsys):
     assert main([]) == 0
     assert "usage: satlint" in capsys.readouterr().out
-
-
-@pytest.fixture(scope="module")
-def pass_start():
-    return _first_high_pass(SAT)
-
-
-@pytest.fixture
-def image_on_satellite(write_fits, pass_start):
-    """A 30 s ZTF-like exposure centred where the synthetic satellite is at mid-exposure."""
-    ra, dec = _radec_at(SAT, pass_start + TimeDelta(15, format="sec"))
-    return write_fits(
-        shape=(1000, 1000),
-        wcs_kwargs={"ra": ra, "dec": dec, "scale_arcsec": 3.0},
-        DATE_OBS=pass_start.isot,
-        EXPTIME=30.0,
-        TELESCOP="P48",
-    )
-
-
-@pytest.fixture
-def elements_file(tmp_path):
-    path = tmp_path / "elements.tle"
-    path.write_text(to_tle([SAT, synthetic_elements(70002, raan_deg=280.0)]))
-    return path
 
 
 def test_predict_json_with_an_element_file(image_on_satellite, elements_file, capsys):
