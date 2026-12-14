@@ -72,4 +72,5 @@ testpaths = ["tests"]
 markers = [
     "integration: tests that need a local service",
     "e2e: end-to-end tests of the installed command",
+    "live: calls the real data services (set SATLINT_LIVE=1)",
 ]

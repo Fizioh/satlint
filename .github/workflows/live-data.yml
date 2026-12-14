@@ -1,0 +1,42 @@
+name: Live data check
+
+# Calls the real sources of orbital elements (CelesTrak, SatChecker), which the regular CI
+# never calls (its tests use mocked responses), and runs a prediction on live elements.
+# Runs by hand, once a week, and on pull requests that touch the download code, so a change
+# on the providers' side shows up as a failed run instead of a user bug report.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/live-data.yml
+      - src/satlint/sources.py
+      - src/satlint/elements.py
+      - tests/live/**
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays 05:17 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-data
+  cancel-in-progress: false
+
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv --python 3.13
+          uv pip install -e ".[dev]"
+      - name: Live checks
+        env:
+          SATLINT_LIVE: "1"
+        run: |
+          echo "## Live data check" >> "$GITHUB_STEP_SUMMARY"
+          .venv/bin/pytest -m live -v -s tests/live
