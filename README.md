@@ -25,7 +25,7 @@ elements and public archive images.
 | Command / tool | Input | Output | Status |
 | --- | --- | --- | --- |
 | `predict` | a FITS image (WCS, exposure start and duration, observatory) | each satellite expected to cross the image: track in pixels with entry and exit times, source and age of the orbital elements, illumination flag | available |
-| `lint` | a FITS image | the detected streaks, each matched to a known object or flagged as unmatched, the predicted tracks not detected, and a mask of the streaks | available (Hough detector); catalogue output planned (v0.2) |
+| `lint` | a FITS image | the detected streaks, each matched to a known object or flagged as unmatched, the predicted tracks not detected, and a mask of the streaks | available (Hough detector) |
 | `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks | planned (v0.4) |
 
 The uncertainty corridor of each predicted track, from the age of the elements, is planned
@@ -78,6 +78,8 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
 - Predicted tracks with no detected streak are listed as "not detected", with their
   illumination flag: a satellite in the Earth's shadow leaves no trail.
 - `--mask FILE` writes a FITS file with the image WCS, 1 on the detected streaks.
+- `--catalog FILE` writes the streak catalogue, as Parquet (`.parquet`, needs
+  `pip install "satlint[parquet]"`) or VOTable (`.vot`, for TOPCAT and Aladin).
 - `--detector NAME` picks the detector (default `hough`, which needs
   `pip install "satlint[hough]"`).
 
@@ -158,8 +160,14 @@ NORAD id, name, distance across the track and angle difference), and the NORAD i
 predicted tracks that were not detected. `--mask FILE` writes the streak mask as a separate
 FITS file.
 
-Planned for `lint`: `--write-dq` to write the mask into the image's data quality extension,
-a Parquet catalogue of streaks and a VOTable export.
+The streak catalogue (`--catalog`) has one row per detected streak: image, HDU, exposure
+start and duration, detector, both ends in pixels and in sky coordinates (ICRS, from the
+image WCS), length, signal-to-noise ratio, status, and for a matched streak the NORAD id,
+name, distance across the track, angle difference, source and age of the elements and the
+illumination flag. Values that do not apply are null. Each column carries a description,
+and the satlint version and observatory are in the file metadata.
+
+Planned for `lint`: `--write-dq` to write the mask into the image's data quality extension.
 
 ## Measuring accuracy
 

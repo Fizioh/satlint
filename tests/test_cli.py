@@ -168,6 +168,19 @@ def test_lint_matches_the_detected_streak_and_writes_a_mask(
     assert "1 streaks detected, 1 matched with a known object" in capsys.readouterr().out
 
 
+def test_lint_writes_the_catalogue(image_on_satellite, elements_file, tmp_path, capsys):
+    pytest.importorskip("skimage")
+    from astropy.table import Table
+
+    _with_streak_on_the_prediction(image_on_satellite, elements_file, shift_px=4.0)
+    out = tmp_path / "streaks.vot"
+    args = ["lint", str(image_on_satellite), "--elements", str(elements_file)]
+    assert main([*args, "--catalog", str(out)]) == 0
+    table = Table.read(out)
+    assert list(table["status"]) == ["matched"]
+    assert int(table["norad_id"][0]) == 70001
+
+
 def test_lint_flags_a_streak_off_every_prediction(image_on_satellite, elements_file, capsys):
     pytest.importorskip("skimage")
     _with_streak_on_the_prediction(image_on_satellite, elements_file, shift_px=80.0)
