@@ -28,7 +28,7 @@ def matches():
 
 
 def test_one_row_per_detected_streak(exposure):
-    table = catalogue(exposure, matches(), "hough")
+    table = catalogue(exposure, matches())
     assert list(table.colnames) == list(COLUMNS)
     assert len(table) == 2
     assert list(table["status"]) == ["matched", "unmatched"]
@@ -44,7 +44,7 @@ def test_one_row_per_detected_streak(exposure):
 
 def test_votable_reads_back(exposure, tmp_path):
     path = tmp_path / "streaks.vot"
-    write_catalogue(catalogue(exposure, matches(), "hough"), path)
+    write_catalogue(catalogue(exposure, matches()), path)
     back = Table.read(path)
     assert len(back) == 2
     assert int(back["norad_id"][0]) == 70001
@@ -55,7 +55,7 @@ def test_votable_reads_back(exposure, tmp_path):
 def test_parquet_reads_back_without_astropy(exposure, tmp_path):
     pq = pytest.importorskip("pyarrow.parquet")
     path = tmp_path / "streaks.parquet"
-    write_catalogue(catalogue(exposure, matches(), "hough"), path)
+    write_catalogue(catalogue(exposure, matches()), path)
     back = pq.read_table(path).to_pydict()
     assert back["status"] == ["matched", "unmatched"]
     assert back["norad_id"] == [70001, None]
@@ -63,7 +63,7 @@ def test_parquet_reads_back_without_astropy(exposure, tmp_path):
 
 
 def test_empty_catalogue_and_unknown_format(exposure, tmp_path):
-    table = catalogue(exposure, [], "hough")
+    table = catalogue(exposure, [])
     assert len(table) == 0
     write_catalogue(table, tmp_path / "empty.vot")
     write_catalogue(table, tmp_path / "empty.parquet")

@@ -22,7 +22,7 @@ COLUMNS = {
     "hdu": "HDU of the image",
     "exposure_start": "start of the exposure (UTC, ISO)",
     "exptime_s": "exposure time (s)",
-    "detector": "streak detector used",
+    "detector": "detector that found the streak (matched-filter: along a predicted track)",
     "x0": "first end, column (pixel, 0-based)",
     "y0": "first end, row (pixel, 0-based)",
     "x1": "second end, column (pixel, 0-based)",
@@ -44,7 +44,7 @@ COLUMNS = {
 }
 
 
-def catalogue(exposure: Exposure, matches: Sequence[Match], detector: str) -> Table:
+def catalogue(exposure: Exposure, matches: Sequence[Match]) -> Table:
     """One row per detected streak, matched or not."""
     rows = [m for m in matches if m.streak is not None]
     s = [m.streak for m in rows]
@@ -65,7 +65,7 @@ def catalogue(exposure: Exposure, matches: Sequence[Match], detector: str) -> Ta
     table["hdu"] = np.full(len(rows), exposure.hdu, dtype=np.int16)
     table["exposure_start"] = [exposure.start.isot] * len(rows)
     table["exptime_s"] = np.full(len(rows), exposure.exptime_s)
-    table["detector"] = [detector] * len(rows)
+    table["detector"] = [v.detector for v in s] if rows else np.array([], str)
     table["x0"], table["y0"], table["x1"], table["y1"] = xs0, ys0, xs1, ys1
     table["ra0"] = sky0.ra.deg if rows else np.array([], float)
     table["dec0"] = sky0.dec.deg if rows else np.array([], float)

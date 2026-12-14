@@ -85,6 +85,11 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
   `pip install "satlint[parquet]"`) or VOTable (`.vot`, for TOPCAT and Aladin).
 - `--detector NAME` picks the detector (default `hough`, which needs
   `pip install "satlint[hough]"`).
+- Along each predicted track, a matched filter also looks for trails too faint for the
+  detector: the image is averaged (median) along lines parallel to the track, for every
+  offset within `--match-px`, and the profile is filtered with the expected cross-section
+  of a trail. A trail found this way is reported with the detector `matched-filter`.
+  `--no-guided` turns it off.
 
 ## Use with an MCP client
 
@@ -127,7 +132,7 @@ for s in detector("hough")(data):
 The Hough detector keeps pixels 2 sigma above the background, joins the collinear pieces it
 finds, follows each line to where its signal starts and stops, and rejects rows of stars by
 asking for a continuous signal along the streak. It misses faint streaks: finding them
-along the predicted tracks is the job of the planned matched filter.
+along the predicted tracks is the job of the matched filter of `satlint lint`.
 
 ## Configuration
 
@@ -191,8 +196,8 @@ validation report uses them.
 
 ## What satlint does not do (yet)
 
-- Faint streaks are missed: the Hough detector needs a streak a few sigma above the noise;
-  the matched filter along predicted tracks is planned.
+- Faint streaks with no prediction are missed: the Hough detector needs a streak a few sigma
+  above the noise, and the matched filter only searches along predicted tracks.
 - No uncertainty corridor yet: a track is the nominal position from the elements.
 - No space-based observatories (HST) yet.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
