@@ -42,8 +42,10 @@ class Site:
 PALOMAR = Site("Palomar Observatory", 33.356, -116.863, 1706.0)
 CTIO = Site("Cerro Tololo Inter-American Observatory", -30.165278, -70.815, 2215.0)
 KNOWN_SITES: dict[str, Site] = {
-    "P48": PALOMAR,  # ZTF: TELESCOP = 'P48'
+    "P48": PALOMAR,
+    "PALOMAR 48-INCH": PALOMAR,  # ZTF science images: TELESCOP = 'Palomar 48-inch'
     "ZTF": PALOMAR,
+    "ZTF/MOSAIC": PALOMAR,
     "DECAM": CTIO,  # DECam: INSTRUME = 'DECam'
     "CTIO 4.0-M TELESCOPE": CTIO,
 }
@@ -145,10 +147,12 @@ def _start_time(header: fits.Header, path: str | Path) -> Time:
             if "T" not in value and "TIME-OBS" in header:  # old style: date and time apart
                 value = f"{value}T{header['TIME-OBS']}"
             t = Time(value, format="isot", scale=scale)
+        elif "SHUTOPEN" in header:  # ZTF: shutter open time, UTC
+            t = Time(str(header["SHUTOPEN"]), format="isot", scale=scale)
         elif "MJD-OBS" in header:
             t = Time(float(header["MJD-OBS"]), format="mjd", scale=scale)
         else:
-            raise FitsMetadataError(f"{path}: no DATE-BEG, DATE-OBS or MJD-OBS")
+            raise FitsMetadataError(f"{path}: no DATE-BEG, DATE-OBS, SHUTOPEN or MJD-OBS")
     except ValueError as exc:
         raise FitsMetadataError(f"{path}: cannot read the exposure start: {exc}") from exc
     return t.utc
@@ -180,6 +184,14 @@ def _site(header: fits.Header, path: str | Path) -> Site:
             float(header["OBSGEO-B"]),
             float(header["OBSGEO-L"]),
             float(header.get("OBSGEO-H", 0.0)),
+        )
+    # ZTF and others: OBSLAT / OBSLON (degrees, east positive) / OBSALT (metres).
+    if all(k in header for k in ("OBSLAT", "OBSLON")):
+        return Site(
+            "OBSLAT/OBSLON",
+            float(header["OBSLAT"]),
+            float(header["OBSLON"]),
+            float(header.get("OBSALT", 0.0)),
         )
     for key in ("TELESCOP", "INSTRUME", "OBSERVAT"):
         name = str(header.get(key, "")).strip().upper()

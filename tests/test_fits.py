@@ -137,3 +137,27 @@ def test_only_equatorial_icrs_or_fk5_wcs_is_accepted(tmp_path, change, message):
 def test_fk5_wcs_is_accepted(write_fits):
     path = write_fits(DATE_OBS="2026-03-01T03:00:00", EXPTIME=30.0, TELESCOP="P48", RADESYS="FK5")
     assert read_exposure(path).wcs.wcs.radesys == "FK5"
+
+
+def test_ztf_science_image_header(write_fits):
+    # Keywords as written by IRSA in ZTF science images: no DATE-OBS, a shutter open time,
+    # and the observatory in OBSLAT / OBSLON / OBSALT.
+    path = write_fits(
+        SHUTOPEN="2025-01-02T02:39:38.479",
+        OBSJD=2460677.6108449,
+        EXPTIME=30.0,
+        TELESCOP="Palomar 48-inch",
+        INSTRUME="ZTF/MOSAIC",
+        OBSLAT=33.3573,
+        OBSLON=-116.8598,
+        OBSALT=1668.0,
+        RADESYS="ICRS",
+    )
+    exposure = read_exposure(path)
+    assert exposure.start.isot == "2025-01-02T02:39:38.479"
+    assert exposure.site == Site("OBSLAT/OBSLON", 33.3573, -116.8598, 1668.0)
+
+
+def test_ztf_telescope_name_is_known(write_fits):
+    path = write_fits(DATE_OBS="2025-01-02T02:39:38", EXPTIME=30.0, TELESCOP="Palomar 48-inch")
+    assert read_exposure(path).site == PALOMAR
