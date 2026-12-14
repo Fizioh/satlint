@@ -293,6 +293,9 @@ the track of the ISS for an observer right under it. It runs by hand (Actions ta
 workflow"), every Monday, and on pull requests that change the download code; its results
 are in the run summary.
 
+Releases are published to PyPI by the `Release` workflow when a version tag is pushed; the
+steps are in [docs/releasing.md](docs/releasing.md).
+
 ## Technical note
 
 Planned at the end of P3.

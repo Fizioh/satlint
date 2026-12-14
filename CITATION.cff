@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use satlint, please cite it using the metadata from this file."
+type: software
+title: satlint
+abstract: >-
+  satlint predicts, detects and catalogs satellite contamination in astronomical
+  images by linking orbital predictions to the streaks found in the pixels.
+authors:
+  - family-names: Benosmane
+    given-names: Yassine
+license: MIT
+repository-code: "https://github.com/Fizioh/satlint"
