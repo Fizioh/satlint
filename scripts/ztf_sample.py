@@ -38,7 +38,7 @@ POSITIONS = [
 ]
 JD_START = 2460676.5  # 2025-01-01
 JD_END = 2460690.5  # 2025-01-15
-PALOMAR = "33.3563,-116.8650,1712"
+# The observatory and the shutter time are read from the image header.
 
 
 def search(ra: float, dec: float) -> list[dict]:
@@ -98,8 +98,6 @@ def main(argv=None) -> int:
                         "satlint",
                         "lint",
                         str(fits_path),
-                        "--site",
-                        PALOMAR,
                         "--json",
                         "--catalog",
                         str(args.out / f"{name}.vot"),
@@ -127,8 +125,6 @@ def main(argv=None) -> int:
                             "satlint",
                             "predict",
                             str(fits_path),
-                            "--site",
-                            PALOMAR,
                             "--png",
                             str(args.out / f"{name}.png"),
                         ],
