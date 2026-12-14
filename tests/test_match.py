@@ -87,5 +87,57 @@ def test_write_dq_keeps_the_other_bits(tmp_path):
         assert len(hdul) == 2
     with pytest.raises(ValueError, match="power of two"):
         write_dq(path, 0, mask, bit=3)
-    with pytest.raises(ValueError, match="does not fit"):
+    with pytest.raises(ValueError, match="cannot be set"):
         write_dq(path, 0, mask, bit=1 << 20)
+
+
+def test_write_dq_uses_the_dq_of_the_same_chip(tmp_path):
+    from astropy.io import fits
+
+    from satlint.match import write_dq
+
+    shape = (50, 100)
+    hdus = [fits.PrimaryHDU()]
+    for ver in (1, 2):
+        hdus += [
+            fits.ImageHDU(np.zeros(shape, np.float32), name="SCI", ver=ver),
+            fits.ImageHDU(np.zeros(shape, np.int16), name="DQ", ver=ver),
+        ]
+    path = tmp_path / "chips.fits"
+    fits.HDUList(hdus).writeto(path)
+    mask = streak_mask(shape, [streak(10, 20, 90, 20)], half_width_px=2)
+    write_dq(path, 3, mask)  # SCI,2
+    with fits.open(path) as hdul:
+        assert hdul["DQ", 1].data.sum() == 0
+        assert hdul["DQ", 2].data[20, 50] == 16384
+
+
+def test_write_dq_leaves_a_scaled_image_as_it_was(tmp_path):
+    from astropy.io import fits
+
+    from satlint.match import write_dq
+
+    raw = np.arange(5000, dtype=np.int16).reshape(50, 100)
+    hdu = fits.PrimaryHDU(raw)
+    hdu.header["BSCALE"], hdu.header["BZERO"] = 0.37, 12.3
+    path = tmp_path / "scaled.fits"
+    hdu.writeto(path)
+    write_dq(path, 0, streak_mask((50, 100), [streak(10, 20, 90, 20)]))
+    with fits.open(path, do_not_scale_image_data=True) as hdul:
+        assert hdul[0].header["BITPIX"] == 16
+        assert hdul[0].header["BSCALE"] == 0.37
+        assert np.array_equal(hdul[0].data, raw)
+        assert hdul["DQ"].data[20, 50] == 16384
+
+
+def test_write_dq_on_unsigned_dq(tmp_path):
+    from astropy.io import fits
+
+    from satlint.match import write_dq
+
+    path = _image(tmp_path, dq=np.full((50, 100), 4, dtype=np.uint16))
+    write_dq(path, 0, streak_mask((50, 100), [streak(10, 20, 90, 20)], half_width_px=2))
+    with fits.open(path) as hdul:
+        assert hdul["DQ"].data.dtype.kind == "u"
+        assert hdul["DQ"].data[20, 50] == 4 | 16384
+        assert hdul["DQ"].data[30, 50] == 4

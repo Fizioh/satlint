@@ -181,7 +181,7 @@ def _lint(args: argparse.Namespace) -> int:
             streaks = _with_guided(data, tracks, streaks, args.match_px)
         matches = match(tracks, streaks, max_offset_px=args.match_px)
         if args.mask:
-            header = exposure.wcs.to_header()
+            header = exposure.wcs.to_header(relax=True)  # keeps SIP distortion
             header["SATLINT"] = (__version__, "satlint version that wrote this mask")
             header["COMMENT"] = "1 on the pixels of detected streaks, 0 elsewhere"
             fits.PrimaryHDU(streak_mask(data.shape, streaks), header=header).writeto(

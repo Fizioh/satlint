@@ -102,6 +102,24 @@ def test_satchecker_cache_is_reused(tmp_path):
     assert second[0].source == "satchecker"
 
 
+def test_satchecker_copy_of_a_recent_epoch_expires_after_6_hours(tmp_path):
+    # Ten days ago: a newer element set may still be published within the 14-day window.
+    ten_days_ago = Time("2026-02-28T00:00:00", scale="utc")
+
+    def handler(request):
+        return httpx.Response(200, text=satchecker_text([synthetic_elements(70001)]))
+
+    fake = Fake(handler)
+    elements_for(ten_days_ago, client=fake.client(), now=NOW, cache_dir=tmp_path)
+    elements_for(ten_days_ago, client=fake.client(), now=NOW, cache_dir=tmp_path)
+    assert len(fake.requests) == 1
+    old = time.time() - 7 * 3600
+    for path in (tmp_path / "elements").glob("satchecker-*.tle"):
+        os.utime(path, (old, old))
+    elements_for(ten_days_ago, client=fake.client(), now=NOW, cache_dir=tmp_path)
+    assert len(fake.requests) == 2
+
+
 def test_celestrak_cache_is_reused_then_expires_after_6_hours(tmp_path):
     fake = Fake(celestrak_handler([synthetic_elements(70002)], [synthetic_elements(70001)]))
     elements_for(RECENT, client=fake.client(), now=NOW, cache_dir=tmp_path)
