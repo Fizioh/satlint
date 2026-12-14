@@ -9,7 +9,8 @@
   Space-Track.org if ``SPACETRACK_USER`` and ``SPACETRACK_PASSWORD`` are set (free account).
 
 Downloads are cached under ``<data dir>/elements/``: CelesTrak and Space-Track files for
-6 hours, SatChecker files forever (elements at a past epoch do not change).
+6 hours, SatChecker files forever once the epoch is more than 14 days old (until then a
+newer element set can still be published, so the copy is kept 6 hours).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ SPACETRACK_GP_URL = (
 )
 
 RECENT_DAYS = 3.0  # an exposure this close to now uses current elements
+SATCHECKER_WINDOW_DAYS = 14.0  # SatChecker returns the nearest set within this many days
 CELESTRAK_CACHE_SECONDS = 6 * 3600
 TIMEOUT_SECONDS = 120.0
 USER_AGENT = f"satlint/{__version__} (+https://github.com/Fizioh/satlint)"
@@ -72,7 +74,7 @@ def elements_for(
                 return _celestrak(client, cache)
             except SourceError as celestrak_error:
                 try:
-                    return _satchecker(client, cache, t)
+                    return _satchecker(client, cache, t, now)
                 except SourceError as satchecker_error:
                     errors = f"{celestrak_error}; fallback also failed: {satchecker_error}"
                     if not _spacetrack_credentials():
@@ -82,7 +84,7 @@ def elements_for(
                     except SourceError as spacetrack_error:
                         raise SourceError(f"{errors}; {spacetrack_error}") from spacetrack_error
         try:
-            return _satchecker(client, cache, t)
+            return _satchecker(client, cache, t, now)
         except SourceError as exc:
             raise SourceError(
                 f"{exc}. The exposure is more than {RECENT_DAYS:g} days from now, so it needs "
@@ -167,10 +169,13 @@ def _spacetrack(client: httpx.Client, cache: Path) -> list[ElementSet]:
     return sets
 
 
-def _satchecker(client: httpx.Client, cache: Path, t: Time) -> list[ElementSet]:
+def _satchecker(client: httpx.Client, cache: Path, t: Time, now: Time) -> list[ElementSet]:
     jd = round(float(t.utc.jd), 2)
     path = cache / f"satchecker-{jd:.2f}.tle"
-    if path.exists():
+    # The element set nearest to an epoch less than 14 days ago can still be replaced by a
+    # newer one published since: such a copy is kept 6 hours, an older epoch's forever.
+    settled = (now - t).to_value("day") > SATCHECKER_WINDOW_DAYS
+    if path.exists() and (settled or time.time() - path.stat().st_mtime < CELESTRAK_CACHE_SECONDS):
         return parse_tle(path.read_text(), "satchecker")
     # The text format returns every object in one response (about 4 MB, a few seconds),
     # where the JSON format needs one request per page of results.
