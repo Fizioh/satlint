@@ -32,9 +32,7 @@ CELESTRAK_STARLINK_URL = (
 
 RECENT_DAYS = 3.0  # an exposure this close to now uses current elements
 CELESTRAK_CACHE_SECONDS = 6 * 3600
-SATCHECKER_PER_PAGE = 1000
-SATCHECKER_MAX_PAGES = 200
-TIMEOUT_SECONDS = 30.0
+TIMEOUT_SECONDS = 120.0
 USER_AGENT = f"satlint/{__version__} (+https://github.com/Fizioh/satlint)"
 
 
@@ -126,32 +124,14 @@ def _satchecker(client: httpx.Client, cache: Path, t: Time) -> list[ElementSet]:
     path = cache / f"satchecker-{jd:.2f}.tle"
     if path.exists():
         return parse_tle(path.read_text(), "satchecker")
-    sets: list[ElementSet] = []
-    for page in range(1, SATCHECKER_MAX_PAGES + 1):
-        params = {
-            "epoch": f"{jd:.2f}",
-            "page": page,
-            "per_page": SATCHECKER_PER_PAGE,
-            "format": "json",
-            "before_only": "false",
-        }
-        response = _get(client, SATCHECKER_URL, "satchecker", params)
-        try:
-            body = response.json()[0]
-            total = int(body["total_results"])
-            text = "".join(
-                f"{d.get('satellite_name') or ''}\n{d['tle_line1']}\n{d['tle_line2']}\n"
-                for d in body["data"]
-            )
-            page_sets = parse_tle(text, "satchecker")
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise SourceError(
-                f"satchecker: cannot read the response of {response.url}: {exc!r}"
-            ) from exc
-        sets.extend(page_sets)
-        if not page_sets or page * SATCHECKER_PER_PAGE >= total:
-            break
-    sets = merge(sets)
+    # The text format returns every object in one response (about 4 MB, a few seconds),
+    # where the JSON format needs one request per page of results.
+    params = {"epoch": f"{jd:.2f}", "format": "txt", "before_only": "false"}
+    response = _get(client, SATCHECKER_URL, "satchecker", params)
+    try:
+        sets = merge(parse_tle(response.text, "satchecker"))
+    except ElementsError as exc:
+        raise SourceError(f"satchecker: cannot read the response of {response.url}: {exc}") from exc
     if not sets:
         raise SourceError(f"satchecker: no element set within 14 days of JD {jd:.2f}")
     _write(path, sets)
