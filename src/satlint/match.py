@@ -101,3 +101,34 @@ def _offset(seg: Segment, streak: Streak) -> float:
         abs((x - seg.x0) * uy - (y - seg.y0) * ux)
         for x, y in ((streak.x0, streak.y0), (streak.x1, streak.y1))
     )
+
+
+DQ_SATELLITE_BIT = 16384  # the bit acstools uses for satellite trails in HST DQ arrays
+
+
+def write_dq(path, hdu: int, mask: np.ndarray, bit: int = DQ_SATELLITE_BIT) -> str:
+    """Set ``bit`` on the masked pixels of the image's data quality extension, in place.
+
+    The extension is the ``DQ`` one with the same shape as the image, if the file has one;
+    otherwise a ``DQ`` extension is appended. Other bits are left as they are. Returns what
+    was done, for the report.
+    """
+    from astropy.io import fits
+
+    if bit <= 0 or bit & (bit - 1):
+        raise ValueError(f"--dq-bit must be a power of two, got {bit}")
+    with fits.open(path, mode="update") as hdul:
+        shape = hdul[hdu].data.shape
+        target = next(
+            (h for h in hdul if h.name == "DQ" and h.data is not None and h.data.shape == shape),
+            None,
+        )
+        if target is None:
+            dq = np.zeros(shape, dtype=np.int32)
+            dq[mask > 0] = bit
+            hdul.append(fits.ImageHDU(dq, name="DQ"))
+            return f"DQ extension added, bit {bit} on {int((mask > 0).sum())} pixels"
+        if np.issubdtype(target.data.dtype, np.integer) and bit > np.iinfo(target.data.dtype).max:
+            raise ValueError(f"bit {bit} does not fit the {target.data.dtype} DQ extension")
+        target.data[mask > 0] |= np.asarray(bit, dtype=target.data.dtype)
+        return f"bit {bit} set on {int((mask > 0).sum())} pixels of the existing DQ extension"

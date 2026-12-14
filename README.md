@@ -78,6 +78,9 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
 - Predicted tracks with no detected streak are listed as "not detected", with their
   illumination flag: a satellite in the Earth's shadow leaves no trail.
 - `--mask FILE` writes a FITS file with the image WCS, 1 on the detected streaks.
+  `--write-dq` instead sets a bit on those pixels in the image's own `DQ` extension, leaving
+  the other bits as they are, or adds a `DQ` extension if there is none; it changes the
+  file. The bit is 16384 by default, the satellite bit of acstools (`--dq-bit`).
 - `--catalog FILE` writes the streak catalogue, as Parquet (`.parquet`, needs
   `pip install "satlint[parquet]"`) or VOTable (`.vot`, for TOPCAT and Aladin).
 - `--detector NAME` picks the detector (default `hough`, which needs
@@ -166,8 +169,6 @@ image WCS), length, signal-to-noise ratio, status, and for a matched streak the 
 name, distance across the track, angle difference, source and age of the elements and the
 illumination flag. Values that do not apply are null. Each column carries a description,
 and the satlint version and observatory are in the file metadata.
-
-Planned for `lint`: `--write-dq` to write the mask into the image's data quality extension.
 
 ## Measuring accuracy
 
