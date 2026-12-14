@@ -5,9 +5,12 @@
   the general ones for the same objects.
 - Any other exposure uses historical elements from the IAU CPS SatChecker service, which
   returns, for each object, the element set nearest to the epoch within 14 days.
+- For a recent exposure, when CelesTrak and SatChecker both fail, current elements come from
+  Space-Track.org if ``SPACETRACK_USER`` and ``SPACETRACK_PASSWORD`` are set (free account).
 
-Downloads are cached under ``<data dir>/elements/``: CelesTrak files for 6 hours, SatChecker
-files forever (elements at a past epoch do not change).
+Downloads are cached under ``<data dir>/elements/``: CelesTrak and Space-Track files for
+6 hours, SatChecker files forever once the epoch is more than 14 days old (until then a
+newer element set can still be published, so the copy is kept 6 hours).
 """
 
 from __future__ import annotations
@@ -22,15 +25,21 @@ from astropy.time import Time
 from . import __version__
 from .elements import ElementsError, ElementSet, merge, parse_tle, to_tle
 
-# Space-Track.org (account needed) is the planned fallback source; not implemented yet.
-
 SATCHECKER_URL = "https://satchecker.cps.iau.org/tools/tles-at-epoch/"
 CELESTRAK_ACTIVE_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle"
 CELESTRAK_STARLINK_URL = (
     "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?FILE=starlink&FORMAT=tle"
 )
 
+SPACETRACK_LOGIN_URL = "https://www.space-track.org/ajaxauth/login"
+# Current elements of every object on orbit, as Space-Track recommends querying them.
+SPACETRACK_GP_URL = (
+    "https://www.space-track.org/basicspacedata/query/class/gp/decay_date/null-val"
+    "/epoch/%3Enow-30/orderby/norad_cat_id/format/3le"
+)
+
 RECENT_DAYS = 3.0  # an exposure this close to now uses current elements
+SATCHECKER_WINDOW_DAYS = 14.0  # SatChecker returns the nearest set within this many days
 CELESTRAK_CACHE_SECONDS = 6 * 3600
 TIMEOUT_SECONDS = 120.0
 USER_AGENT = f"satlint/{__version__} (+https://github.com/Fizioh/satlint)"
@@ -65,13 +74,17 @@ def elements_for(
                 return _celestrak(client, cache)
             except SourceError as celestrak_error:
                 try:
-                    return _satchecker(client, cache, t)
+                    return _satchecker(client, cache, t, now)
                 except SourceError as satchecker_error:
-                    raise SourceError(
-                        f"{celestrak_error}; fallback also failed: {satchecker_error}"
-                    ) from satchecker_error
+                    errors = f"{celestrak_error}; fallback also failed: {satchecker_error}"
+                    if not _spacetrack_credentials():
+                        raise SourceError(errors) from satchecker_error
+                    try:
+                        return _spacetrack(client, cache)
+                    except SourceError as spacetrack_error:
+                        raise SourceError(f"{errors}; {spacetrack_error}") from spacetrack_error
         try:
-            return _satchecker(client, cache, t)
+            return _satchecker(client, cache, t, now)
         except SourceError as exc:
             raise SourceError(
                 f"{exc}. The exposure is more than {RECENT_DAYS:g} days from now, so it needs "
@@ -119,10 +132,50 @@ def _cached_or_download(
     return sets
 
 
-def _satchecker(client: httpx.Client, cache: Path, t: Time) -> list[ElementSet]:
+def _spacetrack_credentials() -> tuple[str, str] | None:
+    user = os.environ.get("SPACETRACK_USER")
+    password = os.environ.get("SPACETRACK_PASSWORD")
+    return (user, password) if user and password else None
+
+
+def _spacetrack(client: httpx.Client, cache: Path) -> list[ElementSet]:
+    path = cache / "spacetrack-gp.tle"
+    if path.exists() and time.time() - path.stat().st_mtime < CELESTRAK_CACHE_SECONDS:
+        return parse_tle(path.read_text(), "spacetrack")
+    user, password = _spacetrack_credentials()
+    try:
+        login = client.post(
+            SPACETRACK_LOGIN_URL,
+            data={"identity": user, "password": password},
+            headers={"User-Agent": USER_AGENT},
+            timeout=TIMEOUT_SECONDS,
+        )
+        login.raise_for_status()
+    except httpx.HTTPError as exc:
+        # The message never contains the password: httpx does not echo form data.
+        raise SourceError(f"spacetrack: login failed: {exc}") from exc
+    if "Failed" in login.text:
+        raise SourceError(
+            "spacetrack: login refused; check SPACETRACK_USER and SPACETRACK_PASSWORD"
+        )
+    response = _get(client, SPACETRACK_GP_URL, "spacetrack")
+    try:
+        sets = parse_tle(response.text, "spacetrack")
+    except ElementsError as exc:
+        raise SourceError(f"spacetrack: cannot read the response: {exc}") from exc
+    if not sets:
+        raise SourceError("spacetrack: no element set in the response")
+    _write(path, sets)
+    return sets
+
+
+def _satchecker(client: httpx.Client, cache: Path, t: Time, now: Time) -> list[ElementSet]:
     jd = round(float(t.utc.jd), 2)
     path = cache / f"satchecker-{jd:.2f}.tle"
-    if path.exists():
+    # The element set nearest to an epoch less than 14 days ago can still be replaced by a
+    # newer one published since: such a copy is kept 6 hours, an older epoch's forever.
+    settled = (now - t).to_value("day") > SATCHECKER_WINDOW_DAYS
+    if path.exists() and (settled or time.time() - path.stat().st_mtime < CELESTRAK_CACHE_SECONDS):
         return parse_tle(path.read_text(), "satchecker")
     # The text format returns every object in one response (about 4 MB, a few seconds),
     # where the JSON format needs one request per page of results.
