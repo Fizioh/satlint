@@ -100,7 +100,9 @@ catalogue, with the operator-based supplemental elements replacing the general o
 Starlink), and otherwise from SatChecker, which returns for each object the element set
 nearest to the exposure within 14 days. Downloads are cached under
 `$SATLINT_DATA_DIR/elements/`: CelesTrak files for 6 hours, SatChecker files for good, since
-elements at a past epoch do not change. Space-Track is not used yet.
+elements at a past epoch do not change. CelesTrak refuses repeated downloads of the same
+data (HTTP 403): satlint then uses its cached copy if it is less than 3 days old, and
+otherwise falls back to SatChecker. Space-Track is not used yet.
 
 ## Outputs
 
