@@ -50,6 +50,13 @@ satlint is meant to work without any account. Settings are read from environment
 | `SATLINT_DATA_DIR` | `~/.cache/satlint` | cache of orbital elements |
 | `SPACETRACK_USER`, `SPACETRACK_PASSWORD` | unset | optional fallback source of orbital elements |
 
+Orbital elements come from CelesTrak when the exposure is within 3 days of now (the active
+catalogue, with the operator-based supplemental elements replacing the general ones for
+Starlink), and otherwise from SatChecker, which returns for each object the element set
+nearest to the exposure within 14 days. Downloads are cached under
+`$SATLINT_DATA_DIR/elements/`: CelesTrak files for 6 hours, SatChecker files for good, since
+elements at a past epoch do not change. Space-Track is not used yet.
+
 ## Outputs
 
 Planned: a mask written as a separate FITS file by default (`--write-dq` to write it into the
@@ -96,8 +103,8 @@ Hugging Face, MCP server.
 
 | Source | Used for | Status |
 | --- | --- | --- |
-| [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | planned |
-| [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | planned |
+| [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | used by `satlint.sources`, cached locally |
+| [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | used by `satlint.sources`, cached locally |
 | [Space-Track.org](https://www.space-track.org) | fallback source of orbital elements (account needed) | planned |
 | [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | planned |
 | [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | planned |
