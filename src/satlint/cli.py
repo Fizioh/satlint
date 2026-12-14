@@ -62,6 +62,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="write a FITS mask (1 on the detected streaks) with the WCS of the image",
     )
     lint.add_argument(
+        "--write-dq",
+        action="store_true",
+        help="also set a bit on the streak pixels in the image's DQ extension (changes the "
+        "file; a DQ extension is added if there is none)",
+    )
+    lint.add_argument(
+        "--dq-bit",
+        type=int,
+        default=16384,
+        help="bit set by --write-dq (default: 16384, the satellite bit of acstools)",
+    )
+    lint.add_argument(
         "--catalog",
         type=Path,
         metavar="FILE",
@@ -168,6 +180,13 @@ def _lint(args: argparse.Namespace) -> int:
             fits.PrimaryHDU(streak_mask(data.shape, streaks), header=header).writeto(
                 args.mask, overwrite=True
             )
+        dq_note = None
+        if args.write_dq:
+            from satlint.match import write_dq
+
+            dq_note = write_dq(
+                exposure.path, exposure.hdu, streak_mask(data.shape, streaks), args.dq_bit
+            )
         if args.catalog:
             from satlint.catalog import catalogue, write_catalogue
 
@@ -180,11 +199,15 @@ def _lint(args: argparse.Namespace) -> int:
     report["detector"] = args.detector
     report["streaks"] = [_match_report(m) for m in matches if m.streak is not None]
     report["not_detected"] = [m.track.norad_id for m in matches if m.streak is None]
+    if dq_note:
+        report["dq"] = dq_note
     if args.json:
         json.dump(report, sys.stdout, indent=2)
         print()
     else:
         _print_lint(exposure, len(elements), tracks, matches)
+        if dq_note:
+            print(f"  {dq_note}")
     return 0
 
 
