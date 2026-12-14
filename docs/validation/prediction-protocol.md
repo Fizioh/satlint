@@ -20,11 +20,13 @@ The answer sets the width of the uncertainty corridor drawn around each predicte
 ## References
 
 1. **Real trails in archive images**, the primary reference. A trail's position in the
-   image comes from the pixels, not from orbital elements, so it shares nothing with the
-   prediction. A trail counts as a reference only when it is identified without satlint:
-   the matched streak is checked by eye on the image, and kept only when one predicted
-   satellite lies within 200 px across it with the same direction (2 degrees) and no other
-   prediction does.
+   image comes from the pixels, not from orbital elements. Its identity, though, comes
+   from the prediction: a detected streak, checked by eye on the image, is kept only when
+   one predicted satellite lies within 200 px across it with the same direction
+   (2 degrees) and no other prediction does. This gate removes the largest errors, so
+   the offsets and the corridor coverage measured on these trails are **optimistic**.
+   The report states the number of checked streaks rejected by the gate, next to the
+   number kept, so that the size of this bias is visible.
 2. **SatChecker's own predictions** (IAU CPS, `/fov/` services) for the same images, a
    secondary check of the propagation and projection code. It uses the same kind of
    elements, so it can only find implementation errors, not the error of the elements.
@@ -75,11 +77,13 @@ Proposed, for discussion:
 
 ## Output
 
-`docs/validation/YYYY-MM-prediction.md` from the template, with the image list, the
+`docs/validation/YYYY-MM-prediction.md` from `docs/validation/TEMPLATE.md`, with the image list, the
 per-trail CSV, the tables above, and the single command that reproduces them.
 
 ## Limitations
 
+- Trails are identified with the prediction itself (see References): errors beyond
+  200 px across the track are not measured.
 - Only trails bright enough to be detected and checked by eye enter the reference, which
   favours bright, low satellites.
 - The along-track offset is measured only when both ends of the trail are in the image.
