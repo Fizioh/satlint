@@ -1,0 +1,134 @@
+import numpy as np
+import pytest
+from astropy.time import Time, TimeDelta
+from astropy.wcs import WCS
+from skyfield.api import EarthSatellite, load, wgs84
+
+from satlint.fits import PALOMAR, Exposure
+from satlint.predict import _sunlit, _topocentric, predict
+
+from .conftest import make_header
+from .orbits import synthetic_elements
+
+TS = load.timescale(builtin=True)
+SAT = synthetic_elements(70001, epoch="2026-03-01T00:00:00")
+
+
+def _first_high_pass(elements, site=PALOMAR, min_alt=45.0):
+    """A time on 2026-03-01 when the satellite is high above the site."""
+    sat = EarthSatellite(elements.line1, elements.line2, ts=TS)
+    observer = wgs84.latlon(site.lat_deg, site.lon_deg, elevation_m=site.height_m)
+    t = TS.utc(2026, 3, 1, 0, np.arange(0, 24 * 60, 0.5))
+    alt = (sat - observer).at(t).altaz()[0].degrees
+    i = int(np.argmax(alt > min_alt))
+    assert alt[i] > min_alt, "the synthetic orbit never passes high enough"
+    return Time(t[i].utc_iso(), scale="utc")
+
+
+def _exposure(center_ra, center_dec, start, exptime=30.0, shape=(1000, 1000), scale=3.0):
+    header = make_header(ra=center_ra, dec=center_dec, scale_arcsec=scale, shape=shape)
+    return Exposure(
+        path="synthetic",
+        hdu=0,
+        wcs=WCS(header),
+        shape=shape,
+        start=start,
+        exptime_s=exptime,
+        site=PALOMAR,
+    )
+
+
+def _radec_at(elements, t, site=PALOMAR):
+    exp = _exposure(0.0, 0.0, t, exptime=1.0)
+    ra, dec, _ = _topocentric(exp, [elements], t + TimeDelta([0.0], format="sec"))
+    return float(ra[0, 0]), float(dec[0, 0])
+
+
+@pytest.fixture(scope="module")
+def pass_start():
+    return _first_high_pass(SAT)
+
+
+def test_topocentric_direction_matches_skyfield(pass_start):
+    sat = EarthSatellite(SAT.line1, SAT.line2, ts=TS)
+    observer = wgs84.latlon(PALOMAR.lat_deg, PALOMAR.lon_deg, elevation_m=PALOMAR.height_m)
+    ra_ref, dec_ref, _ = (sat - observer).at(TS.from_astropy(pass_start)).radec()
+    ra, dec = _radec_at(SAT, pass_start)
+    sep_arcsec = (
+        np.hypot((ra - ra_ref._degrees) * np.cos(np.radians(dec)), dec - dec_ref.degrees) * 3600
+    )
+    assert sep_arcsec < 1.0
+
+
+def test_track_crosses_an_image_centred_on_the_satellite(pass_start):
+    mid = pass_start + TimeDelta(15, format="sec")
+    ra, dec = _radec_at(SAT, mid)
+    exp = _exposure(ra, dec, pass_start)
+    (track,) = predict(exp, [SAT])
+    assert track.norad_id == 70001
+    assert track.source == "test"
+    # The track goes through the image centre (where the satellite is at mid-exposure).
+    centre = np.array([499.5, 499.5])
+    seg = track.segments[0]
+    p0, p1 = np.array([seg.x0, seg.y0]), np.array([seg.x1, seg.y1])
+    (ux, uy), (vx, vy) = p1 - p0, centre - p0
+    d = abs(ux * vy - uy * vx) / np.linalg.norm(p1 - p0)
+    assert d < 1.0
+    # A low Earth orbit crosses a 0.8 degree field in a few seconds, inside the exposure.
+    assert exp.start <= track.enters < track.leaves <= exp.end
+    assert 0 < (track.leaves - track.enters).sec < 10
+    assert track.length_px > 900
+    assert track.elements_age_days == pytest.approx((mid - SAT.epoch).to_value("day"))
+
+
+def test_no_track_when_looking_elsewhere(pass_start):
+    mid = pass_start + TimeDelta(15, format="sec")
+    ra, dec = _radec_at(SAT, mid)
+    exp = _exposure((ra + 180) % 360, -dec, pass_start)
+    assert predict(exp, [SAT]) == []
+
+
+def test_only_satellites_in_the_field_are_returned(pass_start):
+    others = [
+        synthetic_elements(70002 + k, raan_deg=100 + 40 * (k + 1), mean_anomaly_deg=90.0 * k)
+        for k in range(5)
+    ]
+    mid = pass_start + TimeDelta(15, format="sec")
+    ra, dec = _radec_at(SAT, mid)
+    tracks = predict(_exposure(ra, dec, pass_start), [*others, SAT])
+    assert [t.norad_id for t in tracks] == [70001]
+
+
+def test_small_image_is_crossed_between_two_samples(pass_start):
+    # A 0.1 degree detector and a 10 s step: no sample falls inside the image, but the
+    # segment between two samples crosses it.
+    mid = pass_start + TimeDelta(15, format="sec")
+    ra, dec = _radec_at(SAT, mid)
+    exp = _exposure(ra, dec, pass_start, shape=(120, 120), scale=3.0)
+    (track,) = predict(exp, [SAT], step_s=10.0)
+    assert track.length_px > 100
+    for s in track.segments:
+        for x, y in ((s.x0, s.y0), (s.x1, s.y1)):
+            assert -0.5 - 1e-6 <= x <= 119.5 + 1e-6
+            assert -0.5 - 1e-6 <= y <= 119.5 + 1e-6
+
+
+def test_no_elements_no_tracks(pass_start):
+    assert predict(_exposure(10.0, 10.0, pass_start), []) == []
+
+
+def test_invalid_step(pass_start):
+    with pytest.raises(ValueError, match="step_s"):
+        predict(_exposure(10.0, 10.0, pass_start), [SAT], step_s=0)
+
+
+@pytest.mark.parametrize(
+    ("position_km", "lit"),
+    [
+        ((7000.0, 0.0, 0.0), True),  # on the day side
+        ((-7000.0, 0.0, 0.0), False),  # behind the Earth, in the shadow
+        ((-7000.0, 7000.0, 0.0), True),  # behind the Earth but outside the shadow cylinder
+    ],
+)
+def test_cylindrical_shadow(position_km, lit):
+    assert _sunlit(np.array(position_km), np.array([1.0, 0.0, 0.0])) is lit
