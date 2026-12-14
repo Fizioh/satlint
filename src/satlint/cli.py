@@ -48,6 +48,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--step", type=float, default=1.0, help="sampling step in seconds (default: 1)"
     )
     predict.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    predict.add_argument(
+        "--png",
+        type=Path,
+        metavar="FILE",
+        help='also draw the image with the predicted tracks (needs "satlint[plot]")',
+    )
     return parser
 
 
@@ -76,7 +82,11 @@ def _predict(args: argparse.Namespace) -> int:
         else:
             elements = elements_for(exposure.mid)
         tracks = predict(exposure, elements, step_s=args.step)
-    except (FitsMetadataError, ElementsError, SourceError, OSError, ValueError) as exc:
+        if args.png:
+            from satlint.plot import plot_tracks
+
+            plot_tracks(exposure, tracks, args.png)
+    except (FitsMetadataError, ElementsError, SourceError, OSError, ValueError, ImportError) as exc:
         print(f"satlint predict: {exc}", file=sys.stderr)
         return EXIT_INPUT_ERROR
 
