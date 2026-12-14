@@ -139,7 +139,15 @@ def _join_along(streaks: list[Streak], offset_px: float = 6.0):
     return kept
 
 
-def _refine_ends(clean: np.ndarray, std: float, s: Streak, window: int = 21) -> Streak | None:
+def _refine_ends(
+    clean: np.ndarray,
+    std: float,
+    s: Streak,
+    window: int = 21,
+    *,
+    from_peak: bool = False,
+    min_median_sigma: float = 1.5,
+) -> Streak | None:
     """Move the ends of a streak to where its signal starts and stops along its line.
 
     The line is followed across the whole image, the signal in a 3-pixel band is smoothed
@@ -164,7 +172,10 @@ def _refine_ends(clean: np.ndarray, std: float, s: Streak, window: int = 21) -> 
         band += np.minimum(clean[rows, cols], 5.0 * std)
     smooth = np.convolve(band / 3.0, np.ones(window) / window, mode="same")
     above = smooth > 3.0 * std / math.sqrt(3 * window)
-    middle = int(np.argmin(np.abs(t - s.length_px / 2)))
+    # With from_peak, start from the brightest stretch of the line rather than the middle of
+    # the given segment: a trail can cover any part of it.
+    at_middle = int(np.argmin(np.abs(t - s.length_px / 2)))
+    middle = int(np.argmax(smooth)) if from_peak else at_middle
     if not above[middle]:
         return None
     lo = middle
@@ -180,7 +191,7 @@ def _refine_ends(clean: np.ndarray, std: float, s: Streak, window: int = 21) -> 
         lo = min(lo + half, middle)
     if hi < len(t) - 1:
         hi = max(hi - half, middle)
-    if np.median(band[lo : hi + 1] / 3.0) < 1.5 * std / math.sqrt(3):
+    if np.median(band[lo : hi + 1] / 3.0) < min_median_sigma * std / math.sqrt(3):
         return None
     return Streak(float(xs[lo]), float(ys[lo]), float(xs[hi]), float(ys[hi]), s.snr, s.detector)
 

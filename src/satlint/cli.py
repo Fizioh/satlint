@@ -50,6 +50,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_inputs(lint)
     lint.add_argument("--detector", default="hough", help="streak detector to use (default: hough)")
     lint.add_argument(
+        "--no-guided",
+        action="store_true",
+        help="skip the matched filter that finds fainter trails along the predicted tracks",
+    )
+    lint.add_argument(
         "--match-px",
         type=float,
         default=20.0,
@@ -172,6 +177,8 @@ def _lint(args: argparse.Namespace) -> int:
         exposure, elements, tracks = _exposure_and_tracks(args)
         data = fits.getdata(exposure.path, ext=exposure.hdu)
         streaks = detector(args.detector)(data)
+        if not args.no_guided:
+            streaks = _with_guided(data, tracks, streaks, args.match_px)
         matches = match(tracks, streaks, max_offset_px=args.match_px)
         if args.mask:
             header = exposure.wcs.to_header(relax=True)  # keeps SIP distortion
@@ -190,7 +197,7 @@ def _lint(args: argparse.Namespace) -> int:
         if args.catalog:
             from satlint.catalog import catalogue, write_catalogue
 
-            write_catalogue(catalogue(exposure, matches, args.detector), args.catalog)
+            write_catalogue(catalogue(exposure, matches), args.catalog)
     except _input_errors() as exc:
         print(f"satlint lint: {exc}", file=sys.stderr)
         return EXIT_INPUT_ERROR
@@ -211,6 +218,18 @@ def _lint(args: argparse.Namespace) -> int:
     return 0
 
 
+def _with_guided(data, tracks, streaks, max_offset_px):
+    """Add the trails found along predicted tracks that the detector did not already find."""
+    from satlint.detect import _lies_along
+    from satlint.guided import along_tracks
+
+    found = list(streaks)
+    for g in along_tracks(data, tracks, max_offset_px=max_offset_px):
+        if not any(_lies_along(g, s, 6.0) or _lies_along(s, g, 6.0) for s in found):
+            found.append(g)
+    return found
+
+
 def _match_report(m) -> dict:
     s = m.streak
     out = {
@@ -221,6 +240,7 @@ def _match_report(m) -> dict:
         "y1": round(s.y1, 1),
         "length_px": round(s.length_px, 1),
         "snr": round(s.snr, 1),
+        "detector": s.detector,
         "norad_id": None,
         "name": None,
     }
