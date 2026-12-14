@@ -14,23 +14,82 @@ It is built for observatories, survey teams, amateur astronomers and researchers
 the impact of satellite constellations on the night sky. It uses only public orbital
 elements and public archive images.
 
-> **Status: pre-alpha, nothing to run yet.** The repository is being set up. No accuracy
-> figure is published until a validation report backs it (see
+> **Status: pre-alpha, not yet validated on real images.** `satlint predict` lists the
+> satellites expected to cross an image and their tracks in pixels; `satlint lint` detects the
+> streaks and matches them with those predictions. Both are tested on synthetic images and
+> orbits only; no accuracy figure is published until a validation report backs it (see
 > [Measuring accuracy](#measuring-accuracy)).
 
 ## Commands and MCP tools
 
-Planned. The table below is the target of the first versions; see the [roadmap](#roadmap).
+| Command / tool | Input | Output | Status |
+| --- | --- | --- | --- |
+| `predict` | a FITS image (WCS, exposure start and duration, observatory) | each satellite expected to cross the image: track in pixels with entry and exit times, source and age of the orbital elements, illumination flag | available |
+| `lint` | a FITS image | the detected streaks, each matched to a known object or flagged as unmatched, the predicted tracks not detected, and a mask of the streaks | available (Hough detector) |
+| `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks | planned (v0.4) |
 
-| Command / tool | Input | Output |
-| --- | --- | --- |
-| `predict` | a FITS image (WCS, exposure time, observatory) | the expected track of each satellite in the field, in pixels, with an uncertainty corridor and an illumination flag |
-| `lint` | a FITS image | a streak mask, a catalogue of detected streaks matched to known objects, and the unmatched streaks |
-| `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks |
+The uncertainty corridor of each predicted track, from the age of the elements, is planned
+for v0.1.
 
 ## Try it in one command
 
-Planned for the first release on PyPI.
+Until the first release on PyPI, [uv](https://docs.astral.sh/uv/) can fetch and run satlint
+from GitHub, from any directory:
+
+```bash
+uvx --from git+https://github.com/Fizioh/satlint satlint predict image.fits
+```
+
+On a synthetic test image, with synthetic orbits in `demo.tle`
+(`satlint predict demo.fits --elements demo.tle`):
+
+```text
+demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects checked, 1 expected to cross
+ NORAD  name                     lit  enters (UTC)                px  elements
+ 70001  TEST-70001               yes  2026-03-01T13:19:44.290   1073  file:demo.tle, +0.6 d
+```
+
+- The image needs a celestial WCS, an exposure start (`DATE-BEG`, `DATE-OBS` or `MJD-OBS`) and
+  an exposure time (`EXPTIME`). The observatory is read from `OBSGEO-*`, or recognised from
+  `TELESCOP`/`INSTRUME` for ZTF (Palomar) and DECam (Cerro Tololo); otherwise give it with
+  `--site LAT,LON,HEIGHT`.
+- `--elements FILE` uses a two- or three-line element file instead of downloading elements
+  (see [Configuration](#configuration)), which also lets satlint run offline.
+- `--png FILE` also draws the image with the predicted tracks, to check them by eye
+  (orange: sunlit, blue: in the Earth's shadow); it needs the `plot` extra
+  (`pip install "satlint[plot]"`).
+- `--json` prints the full result, `--hdu N` picks an extension, `--step S` sets the sampling
+  step in seconds (default 1). Input errors exit with status 2 and a message.
+- Space-based observatories such as HST are not supported yet.
+
+`satlint lint` adds detection to the prediction. On a synthetic image with one predicted
+satellite trail and one streak that no known object explains
+(`satlint lint demo.fits --elements demo.tle --mask mask.fits`):
+
+```text
+demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 objects checked), 0 not detected
+  (   307,     9) -> (   688,   989)   1051 px  SNR    166  70001 TEST-70001
+  (   698,   651) -> (   102,   899)    646 px  SNR    129  UNMATCHED
+```
+
+- A streak matches a prediction when it runs in the same direction and lies within
+  `--match-px` pixels (default 20) across the predicted track; it may start and end earlier
+  or later along it, because that is where the error of public orbital elements goes.
+- Predicted tracks with no detected streak are listed as "not detected", with their
+  illumination flag: a satellite in the Earth's shadow leaves no trail.
+- `--mask FILE` writes a FITS file with the image WCS, 1 on the detected streaks.
+  `--write-dq` also sets a bit on those pixels in the image's own `DQ` extension, leaving
+  the other bits as they are, or adds a `DQ` extension if there is none; it changes the
+  file. The bit is 16384 by default, the satellite bit of acstools (`--dq-bit`).
+- `--catalog FILE` writes the streak catalogue, as Parquet (`.parquet`, needs
+  `pip install "satlint[parquet]"`) or VOTable (`.vot`, for TOPCAT and Aladin).
+- `--detector NAME` picks the detector (default `hough`, which needs
+  `pip install "satlint[hough]"`).
+- Along each predicted track, a matched filter also looks for trails too faint for the
+  detector: the image is averaged (median) along lines parallel to the track, for every
+  offset within `--match-px`, and the profile is filtered with the expected cross-section
+  of a trail. A trail found this way is reported with the detector `matched-filter`.
+  `--no-guided` turns it off.
 
 ## Use with an MCP client
 
@@ -38,7 +97,42 @@ Planned (MCP server, after the catalogue).
 
 ## Python API
 
-Planned.
+```python
+from satlint.fits import read_exposure
+from satlint.predict import predict
+from satlint.sources import elements_for
+
+exposure = read_exposure("image.fits")
+for track in predict(exposure, elements_for(exposure.mid)):
+    print(track.norad_id, track.name, track.enters.isot, round(track.length_px))
+    for s in track.segments:  # pixel coordinates, 0-based, with entry and exit times
+        print(s.x0, s.y0, s.x1, s.y1, s.t0.isot, s.t1.isot)
+```
+
+All satellites are propagated at once with SGP4 over the exposure, seen from the observatory
+and projected with the image WCS. Simplifications, small compared with the error of public
+orbital elements: geometric directions (no annual aberration correction, up to about 20
+arcseconds), a cylindrical Earth shadow for the illumination flag, and the exposure taken as
+one continuous interval.
+
+Streak detectors share one interface: a function that takes the image as an array and
+returns the streaks found, as segments in pixels with a signal-to-noise ratio. satlint ships
+a Hough detector (`pip install "satlint[hough]"`); other packages can add theirs through the
+`satlint.detectors` entry point group.
+
+```python
+from astropy.io import fits
+from satlint.detect import detector
+
+data = fits.getdata("image.fits")
+for s in detector("hough")(data):
+    print(round(s.x0), round(s.y0), round(s.x1), round(s.y1), round(s.snr))
+```
+
+The Hough detector keeps pixels 2 sigma above the background, joins the collinear pieces it
+finds, follows each line to where its signal starts and stops, and rejects rows of stars by
+asking for a continuous signal along the streak. It misses faint streaks: finding them
+along the predicted tracks is the job of the matched filter of `satlint lint`.
 
 ## Configuration
 
@@ -50,10 +144,41 @@ satlint is meant to work without any account. Settings are read from environment
 | `SATLINT_DATA_DIR` | `~/.cache/satlint` | cache of orbital elements |
 | `SPACETRACK_USER`, `SPACETRACK_PASSWORD` | unset | optional fallback source of orbital elements |
 
+Orbital elements come from CelesTrak when the exposure is within 3 days of now (the active
+catalogue, with the operator-based supplemental elements replacing the general ones for
+Starlink), and otherwise from SatChecker, which returns for each object the element set
+nearest to the exposure within 14 days. Downloads are cached under
+`$SATLINT_DATA_DIR/elements/`: CelesTrak files for 6 hours, SatChecker files for good once
+the exposure is more than 14 days old (until then a newer element set can still be
+published, so the copy is kept 6 hours). CelesTrak refuses repeated downloads of the same
+data (HTTP 403): satlint then uses its cached copy if it is less than 3 days old, and
+otherwise falls back to SatChecker. If SatChecker fails too and a Space-Track.org account
+is configured, current elements come from Space-Track (one login and one query, cached
+6 hours, well within its usage limits).
+
+The CelesTrak active catalogue holds working satellites only, while SatChecker and
+Space-Track also return rocket bodies and debris. On an exposure within 3 days of now, a
+trail left by a rocket body is therefore reported as unmatched.
+
 ## Outputs
 
-Planned: a mask written as a separate FITS file by default (`--write-dq` to write it into the
-image's data quality extension), a Parquet catalogue of streaks and a VOTable export.
+`satlint predict --json` returns the image, exposure and site it used, the number of objects
+checked, and for each track: NORAD id, name, illumination flag, entry and exit times, length
+in pixels, the source, epoch and age (days, positive when older than the exposure) of the
+elements, and the segments in pixels.
+
+`satlint lint --json` returns the same fields, the detector used, each detected streak (ends
+in pixels, length, signal-to-noise ratio, status `matched` or `unmatched`, and for a match the
+NORAD id, name, distance across the track and angle difference), and the NORAD ids of the
+predicted tracks that were not detected. `--mask FILE` writes the streak mask as a separate
+FITS file.
+
+The streak catalogue (`--catalog`) has one row per detected streak: image, HDU, exposure
+start and duration, detector, both ends in pixels and in sky coordinates (ICRS, from the
+image WCS), length, signal-to-noise ratio, status, and for a matched streak the NORAD id,
+name, distance across the track, angle difference, source and age of the elements and the
+illumination flag. Values that do not apply are null. Each column carries a description,
+and the satlint version and observatory are in the file metadata.
 
 ## Measuring accuracy
 
@@ -61,9 +186,25 @@ Every figure satlint publishes comes from a report in `docs/validation/`, with a
 committed before the measurement and a single command to reproduce it. A disappointing
 result is published as is. No report yet.
 
+The uncertainty corridor will rest on how fast orbital elements lose accuracy with age. The
+`satlint-consistency` command measures it with the usual method: propagate older elements to
+the epoch of newer ones and compare, split into in-track, cross-track and radial errors.
+
+```bash
+satlint-consistency old.tle new.tle --output differences.csv
+```
+
+It prints the median and 95th percentile of each component by age bin. The newer elements
+stand in for the truth, so these figures are a lower bound. The live data workflow runs it
+on SatChecker snapshots 1 to 14 days apart; its numbers stay in the run summary until a
+validation report uses them.
+
 ## What satlint does not do (yet)
 
-- It does not run: the prediction engine is the first milestone.
+- Faint streaks with no prediction are missed: the Hough detector needs a streak a few sigma
+  above the noise, and the matched filter only searches along predicted tracks.
+- No uncertainty corridor yet: a track is the nominal position from the elements.
+- No space-based observatories (HST) yet.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
 - No radio frequency interference analysis (planned for a later phase).
 - No hosted service: everything runs locally.
@@ -96,9 +237,9 @@ Hugging Face, MCP server.
 
 | Source | Used for | Status |
 | --- | --- | --- |
-| [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | planned |
-| [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | planned |
-| [Space-Track.org](https://www.space-track.org) | fallback source of orbital elements (account needed) | planned |
+| [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | used by `satlint.sources`, cached locally |
+| [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | used by `satlint.sources`, cached locally |
+| [Space-Track.org](https://www.space-track.org) | last fallback for current orbital elements (free account, credentials from the environment only) | used by `satlint.sources`, cached locally |
 | [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | planned |
 | [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | planned |
 | [DECam](https://astroarchive.noirlab.edu) (NOIRLab) | deep ground-based images | planned |
@@ -128,12 +269,20 @@ pytest
 
 | Level | Where | Needs | Run with |
 | --- | --- | --- | --- |
-| Unit | `tests/` | nothing: no network access, HTTP is mocked, fixtures in `tests/fixtures/` | `pytest` |
+| Unit | `tests/` | nothing: no network access, HTTP is mocked, synthetic images and orbits built by the tests | `pytest` |
+| Live | `tests/live/` | network access to CelesTrak and SatChecker | `SATLINT_LIVE=1 pytest -m live -s` |
 
 CI runs the linter and the tests on Python 3.11 and 3.13 for every push and pull request. A
 `package` job also builds the sdist and wheel, checks their metadata with
 `twine check --strict`, installs the wheel alone in a clean environment and runs the
 installed command, so what would be published to PyPI is tested as such.
+
+A separate workflow, **Live data check** (`.github/workflows/live-data.yml`), calls the real
+services: it downloads the current CelesTrak elements (with the Starlink supplemental set)
+and SatChecker elements at a past date, checks their counts, sources and ages, and predicts
+the track of the ISS for an observer right under it. It runs by hand (Actions tab, "Run
+workflow"), every Monday, and on pull requests that change the download code; its results
+are in the run summary.
 
 Releases are published to PyPI by the `Release` workflow when a version tag is pushed; the
 steps are in [docs/releasing.md](docs/releasing.md).
