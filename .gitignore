@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Downloaded data and outputs (never versioned)
+data/
+*.fits
+*.fits.fz
+*.fits.gz
+!tests/fixtures/**/*.fits
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
