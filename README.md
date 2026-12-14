@@ -83,8 +83,9 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
   file. The bit is 16384 by default, the satellite bit of acstools (`--dq-bit`).
 - `--catalog FILE` writes the streak catalogue, as Parquet (`.parquet`, needs
   `pip install "satlint[parquet]"`) or VOTable (`.vot`, for TOPCAT and Aladin).
-- `--detector NAME` picks the detector (default `hough`, which needs
-  `pip install "satlint[hough]"`).
+- `--detector NAME` picks the detector: `hough` (default, needs
+  `pip install "satlint[hough]"`) or `mrt` (slower, finds fainter trails, needs
+  `pip install "satlint[mrt]"`).
 - Along each predicted track, a matched filter also looks for trails too faint for the
   detector: the image is averaged (median) along lines parallel to the track, for every
   offset within `--match-px`, and the profile is filtered with the expected cross-section
@@ -117,8 +118,9 @@ one continuous interval.
 
 Streak detectors share one interface: a function that takes the image as an array and
 returns the streaks found, as segments in pixels with a signal-to-noise ratio. satlint ships
-a Hough detector (`pip install "satlint[hough]"`); other packages can add theirs through the
-`satlint.detectors` entry point group.
+two: `hough` (`pip install "satlint[hough]"`) and `mrt`, the modified Radon transform of
+acstools' findsat_mrt (`pip install "satlint[mrt]"`). Other packages can add theirs through
+the `satlint.detectors` entry point group.
 
 ```python
 from astropy.io import fits
@@ -133,6 +135,13 @@ The Hough detector keeps pixels 2 sigma above the background, joins the collinea
 finds, follows each line to where its signal starts and stops, and rejects rows of stars by
 asking for a continuous signal along the streak. It misses faint streaks: finding them
 along the predicted tracks is the job of the matched filter of `satlint lint`.
+
+The `mrt` detector runs findsat_mrt with its own checks (signal-to-noise ratio, width,
+persistence along the trail). The transform grows fast with the image size, so an image
+larger than 512 pixels on a side is first averaged by blocks; this also makes long faint
+trails stand out. The lines it returns cross the whole image, and satlint places the ends
+where the signal is along them, to within a few reduced pixels. On a 3080 × 3072 image it
+takes about 10 seconds on one core.
 
 ## Configuration
 
