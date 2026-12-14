@@ -112,8 +112,10 @@ the folder that holds your images:
 ```
 
 The tools read images and element files only under `--root` (default: the folder the
-server starts in) and never write anything: no mask, catalogue or DQ bit, which stay with
-the command line. Paths are given relative to that folder.
+server starts in) and never change them: no mask, catalogue or DQ bit, which stay with the
+command line. Paths are given relative to that folder. Without an element file, the tools
+download orbital elements and keep them in the cache of
+[Configuration](#configuration), like the command line.
 
 ## Python API
 
