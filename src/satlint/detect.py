@@ -173,9 +173,13 @@ def _refine_ends(clean: np.ndarray, std: float, s: Streak, window: int = 21) -> 
     hi = middle
     while hi < len(t) - 1 and above[hi + 1]:
         hi += 1
-    # The smoothing spreads the signal by half a window on each side.
+    # The smoothing spreads the signal by half a window on each side, except where the
+    # run reaches the edge of the image: the trail may simply go on beyond it.
     half = window // 2
-    lo, hi = min(lo + half, middle), max(hi - half, middle)
+    if lo > 0:
+        lo = min(lo + half, middle)
+    if hi < len(t) - 1:
+        hi = max(hi - half, middle)
     if np.median(band[lo : hi + 1] / 3.0) < 1.5 * std / math.sqrt(3):
         return None
     return Streak(float(xs[lo]), float(ys[lo]), float(xs[hi]), float(ys[hi]), s.snr, s.detector)
