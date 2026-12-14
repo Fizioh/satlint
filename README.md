@@ -215,21 +215,30 @@ and the satlint version and observatory are in the file metadata.
 
 ## Measuring accuracy
 
-Every figure satlint publishes comes from a report in `docs/validation/`, with a protocol
-committed before the measurement and a single command to reproduce it. A disappointing
-result is published as is. No report yet.
+**Publication rule.** Every figure satlint publishes, here or anywhere else, follows four
+steps:
+
+1. A protocol in `docs/validation/` states the question, the data, the metrics and the
+   thresholds a claim must meet. It is fixed and dated **before** the measurement.
+2. The measurement is made under that protocol, by a single command that anyone can rerun.
+3. The report is published in `docs/validation/` **whatever the result**: a disappointing
+   result is published as is, and a claim whose threshold is not met is not made.
+4. A protocol is never changed after a run to fit its results: a change is a new version,
+   dated, with its reason, and the results of every version stay published.
+
+No report yet.
 
 Detection is measured by injection and recovery: `satlint-bench` adds synthetic trails of
 known brightness to an image (a real archive image, or noise), runs the detectors, and
 reports for each brightness the share of trails recovered, with a 95% interval, and the
 false positives per trial. The protocol is
-[docs/validation/injection-recovery-protocol.md](docs/validation/injection-recovery-protocol.md);
-it is a draft, and no figure is published before it is fixed.
+[docs/validation/injection-recovery-protocol.md](docs/validation/injection-recovery-protocol.md),
+fixed on 2026-12-14.
 
 The accuracy of the predicted tracks, and the width of the uncertainty corridor, will be
 measured on real trails in ZTF and DECam images under
-[docs/validation/prediction-protocol.md](docs/validation/prediction-protocol.md), also a
-draft for now.
+[docs/validation/prediction-protocol.md](docs/validation/prediction-protocol.md), fixed on
+2026-12-14.
 
 ```bash
 satlint-bench --detectors hough,mrt --peaks 0.5,1,2,4,8 --trials 200 --output rows.csv

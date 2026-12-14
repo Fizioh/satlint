@@ -1,8 +1,8 @@
 # Protocol: injection-recovery bench
 
-- **Version:** 0.1, draft proposed for review
-- **Status:** Draft. The maintainer reviews it, fixes the thresholds below, and dates it
-  before any measurement. Until then no figure from `satlint-bench` is published.
+- **Version:** 1.0
+- **Status:** Fixed on 2026-12-14 by the maintainer, before any measurement. The
+  thresholds below were accepted as proposed.
 - **Rule:** once dated, this protocol is fixed. A change after a run is a new version of
   this file, with its date and the reason, and results are published for every version,
   including disappointing ones.
@@ -47,7 +47,7 @@ a seeded generator: one command reproduces every row.
 | Detectors | `hough`, `mrt`, and the matched filter along predictions (`matched-filter`) |
 | Brightness (peak, sigma) | 0.5, 1, 2, 4, 8 |
 | Trials | 200 per brightness, per image |
-| Images | Gaussian noise 2048 × 2048; then real images, listed with their archive identifiers in the report before the run (proposed: 5 ZTF science images from IRSA and 5 DECam images from NOIRLab, chosen without looking at their content beyond the header) |
+| Images | Gaussian noise 2048 × 2048; then real images, listed with their archive identifiers in the report before the run (5 ZTF science images from IRSA and 5 DECam images from NOIRLab, chosen without looking at their content beyond the header) |
 | Seed | 0 |
 | satlint version | the commit the measurement runs on, recorded with the results |
 
@@ -60,9 +60,9 @@ a seeded generator: one command reproduces every row.
 
 The report gives the full table and the per-trial CSV (`--output`), not only a summary.
 
-## Acceptance thresholds (to be fixed by the maintainer before the run)
+## Acceptance thresholds
 
-Proposed, for discussion:
+Fixed before the run; a claim is made only if its threshold is met.
 
 | Claim | Threshold |
 | --- | --- |
