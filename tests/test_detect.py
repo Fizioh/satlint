@@ -99,3 +99,13 @@ def test_a_nebula_is_not_a_streak():
     add_streak(image, 20, 20, 580, 120, peak=60.0)
     (s,) = hough(image)
     assert abs(s.angle_deg - math.degrees(math.atan2(100, 560))) < 1.0
+
+
+def test_a_point_does_not_break_the_joining():
+    from satlint.detect import _join_along
+
+    point = Streak(5, 5, 5, 5, 1.0, "x")
+    line = Streak(0, 0, 100, 0, 1.0, "x")
+    # A point near a line may be joined into it; what matters is that nothing divides by 0.
+    assert _join_along([line, point])[0].length_px == 100
+    assert len(_join_along([point, line])) == 2

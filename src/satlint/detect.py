@@ -144,7 +144,9 @@ def hough(
     ]
     streaks = []
     joined = _join_along(sorted(candidates, key=lambda c: -c.length_px))
-    refined = [r for c in joined if (r := _refine_ends(clean, std, c)) is not None]
+    refined = [
+        r for c in joined if (r := _refine_ends(clean, std, c)) is not None and r.length_px > 0
+    ]
     for c in _join_along(sorted(refined, key=lambda c: -c.length_px)):
         snr = _snr(clean, std, c.x0, c.y0, c.x1, c.y1)
         if c.length_px >= min_length_px and snr >= min_snr:
@@ -229,6 +231,8 @@ def _refine_ends(
 
 
 def _lies_along(s: Streak, k: Streak, offset_px: float) -> bool:
+    if k.length_px == 0:  # a single point has no direction
+        return False
     # A short piece of a wide streak can be a few degrees off its direction, so only
     # the distance of its two ends from the longer streak's line is checked.
     ux, uy = (k.x1 - k.x0) / k.length_px, (k.y1 - k.y0) / k.length_px
