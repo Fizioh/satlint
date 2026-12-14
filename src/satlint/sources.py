@@ -193,9 +193,15 @@ def _satchecker(client: httpx.Client, cache: Path, t: Time, now: Time) -> list[E
 
 def _get(client: httpx.Client, url: str, source: str, params: dict | None = None) -> httpx.Response:
     try:
-        response = client.get(
-            url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_SECONDS
-        )
+        # One retry after a timeout: SatChecker sometimes answers slowly.
+        try:
+            response = client.get(
+                url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_SECONDS
+            )
+        except httpx.TimeoutException:
+            response = client.get(
+                url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_SECONDS
+            )
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         hint = ""
