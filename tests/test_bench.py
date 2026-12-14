@@ -1,0 +1,57 @@
+import math
+
+import numpy as np
+import pytest
+
+from satlint.bench import Trail, inject, main, recovers, run, summary
+from satlint.detect import Streak
+
+pytest.importorskip("skimage")
+
+
+def test_recovery_criterion():
+    t = Trail(0, 0, 200, 0, 5.0)
+    assert recovers(Streak(10, 1, 190, -1, 10, "x"), t)
+    assert not recovers(Streak(10, 8, 190, 8, 10, "x"), t)  # off the line
+    assert not recovers(Streak(150, 0, 400, 0, 10, "x"), t)  # covers a quarter of it
+    assert not recovers(Streak(0, 0, 200, 20, 10, "x"), t)  # another direction
+
+
+def test_injected_trail_has_the_requested_peak():
+    image = inject(np.zeros((50, 100)), Trail(0, 25, 99, 25, 3.0), std=2.0)
+    assert image[25, 50] == pytest.approx(6.0)
+    assert image[0, 50] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_bright_trails_are_recovered_and_the_run_is_reproducible():
+    noise = np.random.default_rng(0).normal(0.0, 1.0, (200, 300))
+    rows = run(noise, detectors=["hough"], peaks=[8.0], trials=3, seed=1)
+    assert rows == run(noise, detectors=["hough"], peaks=[8.0], trials=3, seed=1)
+    table = {r["detector"]: r for r in summary(rows)}
+    assert table["hough"]["completeness"] == 1.0
+    assert table["matched-filter"]["completeness"] == 1.0
+    assert table["hough"]["ci95_low"] < 1.0
+    assert math.isclose(table["hough"]["false_positives_per_trial"], 0.0)
+
+
+def test_command_line(tmp_path, capsys):
+    out = tmp_path / "rows.csv"
+    code = main(["--size", "150,200", "--peaks", "6", "--trials", "2", "--output", str(out)])
+    assert code == 0
+    assert "| hough | 6 | 2 |" in capsys.readouterr().out
+    assert "partial" in out.read_text().splitlines()[0]
+    assert out.read_text().startswith("detector,peak_sigma,trial")
+    assert main(["--peaks", "x"]) == 2
+
+
+def test_too_small_images_and_empty_runs_are_refused(capsys):
+    assert main(["--size", "64,64", "--trials", "1"]) == 2
+    assert "too small" in capsys.readouterr().err
+    assert main(["--size", "150,200", "--trials", "0"]) == 2
+
+
+def test_mrt_tolerance_grows_with_the_reduction():
+    from satlint.bench import MAX_OFFSET_PX, tolerance_px
+
+    assert tolerance_px("hough", (2048, 2048)) == MAX_OFFSET_PX
+    assert tolerance_px("mrt", (2048, 2048)) == 8.0
