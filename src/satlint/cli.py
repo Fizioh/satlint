@@ -121,46 +121,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0  # pragma: no cover
 
 
-INPUT_ERRORS: tuple[type[Exception], ...] = (OSError, ValueError, ImportError)
+def _inputs(args: argparse.Namespace):
+    from satlint.run import predict_image
 
-
-def _input_errors() -> tuple[type[Exception], ...]:
-    from satlint.detect import DetectorError
-    from satlint.elements import ElementsError
-    from satlint.fits import FitsMetadataError
-    from satlint.sources import SourceError
-
-    return (FitsMetadataError, ElementsError, SourceError, DetectorError, *INPUT_ERRORS)
-
-
-def _exposure_and_tracks(args: argparse.Namespace):
-    from satlint import sources
-    from satlint.elements import parse_tle
-    from satlint.fits import read_exposure
-    from satlint.predict import predict
-
-    site = _parse_site(args.site) if args.site else None
-    exposure = read_exposure(args.image, hdu=args.hdu, site=site)
-    if args.elements:
-        elements = parse_tle(args.elements.read_text(), source=f"file:{args.elements.name}")
-    else:
-        elements = sources.elements_for(exposure.mid)
-    return exposure, elements, predict(exposure, elements, step_s=args.step)
+    return predict_image(
+        args.image, hdu=args.hdu, site=args.site, elements_file=args.elements, step_s=args.step
+    )
 
 
 def _predict(args: argparse.Namespace) -> int:
+    from satlint.run import input_errors, prediction_report
+
     try:
-        exposure, elements, tracks = _exposure_and_tracks(args)
+        exposure, elements, tracks = _inputs(args)
         if args.png:
             from satlint.plot import plot_tracks
 
             plot_tracks(exposure, tracks, args.png)
-    except _input_errors() as exc:
+    except input_errors() as exc:
         print(f"satlint predict: {exc}", file=sys.stderr)
         return EXIT_INPUT_ERROR
 
     if args.json:
-        json.dump(_report(exposure, len(elements), tracks), sys.stdout, indent=2)
+        json.dump(prediction_report(exposure, len(elements), tracks), sys.stdout, indent=2)
         print()
     else:
         _print_table(exposure, len(elements), tracks)
@@ -170,16 +153,18 @@ def _predict(args: argparse.Namespace) -> int:
 def _lint(args: argparse.Namespace) -> int:
     from astropy.io import fits
 
-    from satlint.detect import detector
-    from satlint.match import match, streak_mask
+    from satlint.match import streak_mask
+    from satlint.run import input_errors, lint_image, lint_report
 
     try:
-        exposure, elements, tracks = _exposure_and_tracks(args)
-        data = fits.getdata(exposure.path, ext=exposure.hdu)
-        streaks = detector(args.detector)(data)
-        if not args.no_guided:
-            streaks = _with_guided(data, tracks, streaks, args.match_px)
-        matches = match(tracks, streaks, max_offset_px=args.match_px)
+        exposure, elements, tracks = _inputs(args)
+        data, streaks, matches = lint_image(
+            exposure,
+            tracks,
+            detector=args.detector,
+            match_px=args.match_px,
+            guided=not args.no_guided,
+        )
         if args.mask:
             header = exposure.wcs.to_header(relax=True)  # keeps SIP distortion
             header["SATLINT"] = (__version__, "satlint version that wrote this mask")
@@ -198,14 +183,11 @@ def _lint(args: argparse.Namespace) -> int:
             from satlint.catalog import catalogue, write_catalogue
 
             write_catalogue(catalogue(exposure, matches), args.catalog)
-    except _input_errors() as exc:
+    except input_errors() as exc:
         print(f"satlint lint: {exc}", file=sys.stderr)
         return EXIT_INPUT_ERROR
 
-    report = _report(exposure, len(elements), tracks)
-    report["detector"] = args.detector
-    report["streaks"] = [_match_report(m) for m in matches if m.streak is not None]
-    report["not_detected"] = [m.track.norad_id for m in matches if m.streak is None]
+    report = lint_report(exposure, len(elements), tracks, matches, args.detector)
     if dq_note:
         report["dq"] = dq_note
     if args.json:
@@ -216,42 +198,6 @@ def _lint(args: argparse.Namespace) -> int:
         if dq_note:
             print(f"  {dq_note}")
     return 0
-
-
-def _with_guided(data, tracks, streaks, max_offset_px):
-    """Add the trails found along predicted tracks that the detector did not already find."""
-    from satlint.detect import _lies_along
-    from satlint.guided import along_tracks
-
-    found = list(streaks)
-    for g in along_tracks(data, tracks, max_offset_px=max_offset_px):
-        if not any(_lies_along(g, s, 6.0) or _lies_along(s, g, 6.0) for s in found):
-            found.append(g)
-    return found
-
-
-def _match_report(m) -> dict:
-    s = m.streak
-    out = {
-        "status": m.status,
-        "x0": round(s.x0, 1),
-        "y0": round(s.y0, 1),
-        "x1": round(s.x1, 1),
-        "y1": round(s.y1, 1),
-        "length_px": round(s.length_px, 1),
-        "snr": round(s.snr, 1),
-        "detector": s.detector,
-        "norad_id": None,
-        "name": None,
-    }
-    if m.track is not None:
-        out.update(
-            norad_id=m.track.norad_id,
-            name=m.track.name,
-            offset_px=round(m.offset_px, 1),
-            angle_diff_deg=round(m.angle_diff_deg, 2),
-        )
-    return out
 
 
 def _print_lint(exposure, n_elements: int, tracks, matches) -> None:
@@ -273,66 +219,6 @@ def _print_lint(exposure, n_elements: int, tracks, matches) -> None:
     for m in missed:
         lit = "sunlit" if m.track.sunlit else "in shadow"
         print(f"  not detected: {m.track.norad_id} {m.track.name} ({lit})")
-
-
-def _parse_site(value: str):
-    from satlint.fits import Site
-
-    try:
-        lat, lon, height = (float(v) for v in value.split(","))
-    except ValueError as exc:
-        raise ValueError(f"--site expects LAT,LON,HEIGHT, got {value!r}") from exc
-    if not (-90 <= lat <= 90 and -180 <= lon <= 360):
-        raise ValueError(f"--site out of range: {value!r}")
-    return Site("command line", lat, lon, height)
-
-
-def _report(exposure, n_elements: int, tracks) -> dict:
-    return {
-        "satlint_version": __version__,
-        "image": exposure.path,
-        "hdu": exposure.hdu,
-        "shape": list(exposure.shape),
-        "exposure": {
-            "start": exposure.start.isot,
-            "end": exposure.end.isot,
-            "exptime_s": exposure.exptime_s,
-        },
-        "site": {
-            "name": exposure.site.name,
-            "lat_deg": exposure.site.lat_deg,
-            "lon_deg": exposure.site.lon_deg,
-            "height_m": exposure.site.height_m,
-        },
-        "objects_checked": n_elements,
-        "tracks": [
-            {
-                "norad_id": t.norad_id,
-                "name": t.name,
-                "sunlit": t.sunlit,
-                "enters": t.enters.isot,
-                "leaves": t.leaves.isot,
-                "length_px": round(t.length_px, 1),
-                "elements": {
-                    "source": t.source,
-                    "epoch": t.elements_epoch.isot,
-                    "age_days": round(t.elements_age_days, 3),
-                },
-                "segments": [
-                    {
-                        "x0": round(s.x0, 2),
-                        "y0": round(s.y0, 2),
-                        "x1": round(s.x1, 2),
-                        "y1": round(s.y1, 2),
-                        "t0": s.t0.isot,
-                        "t1": s.t1.isot,
-                    }
-                    for s in t.segments
-                ],
-            }
-            for t in tracks
-        ],
-    }
 
 
 def _print_table(exposure, n_elements: int, tracks) -> None:

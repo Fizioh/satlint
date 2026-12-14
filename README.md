@@ -24,8 +24,8 @@ elements and public archive images.
 
 | Command / tool | Input | Output | Status |
 | --- | --- | --- | --- |
-| `predict` | a FITS image (WCS, exposure start and duration, observatory) | each satellite expected to cross the image: track in pixels with entry and exit times, source and age of the orbital elements, illumination flag | available |
-| `lint` | a FITS image | the detected streaks, each matched to a known object or flagged as unmatched, the predicted tracks not detected, and a mask of the streaks | available (Hough detector) |
+| `predict` / `predict_trails` | a FITS image (WCS, exposure start and duration, observatory) | each satellite expected to cross the image: track in pixels with entry and exit times, source and age of the orbital elements, illumination flag | available |
+| `lint` / `lint_image` | a FITS image | the detected streaks, each matched to a known object or flagged as unmatched, the predicted tracks not detected, and a mask of the streaks | available (Hough and findsat_mrt detectors) |
 | `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks | planned (v0.4) |
 
 The uncertainty corridor of each predicted track, from the age of the elements, is planned
@@ -94,7 +94,28 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
 
 ## Use with an MCP client
 
-Planned (MCP server, after the catalogue).
+`pip install "satlint[mcp]"` adds `satlint-mcp`, an MCP server over stdio with two tools:
+`predict_trails` and `lint_image`, which take the same inputs as `satlint predict` and
+`satlint lint` and return the same JSON. For a desktop client that reads a JSON
+configuration (for example `claude_desktop_config.json`), point it at the command and at
+the folder that holds your images:
+
+```json
+{
+  "mcpServers": {
+    "satlint": {
+      "command": "/path/to/satlint/.venv/bin/satlint-mcp",
+      "args": ["--root", "/path/to/your/images"]
+    }
+  }
+}
+```
+
+The tools read images and element files only under `--root` (default: the folder the
+server starts in) and never change them: no mask, catalogue or DQ bit, which stay with the
+command line. Paths are given relative to that folder. Without an element file, the tools
+download orbital elements and keep them in the cache of
+[Configuration](#configuration), like the command line.
 
 ## Python API
 

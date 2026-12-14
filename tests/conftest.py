@@ -36,3 +36,43 @@ def write_fits(tmp_path):
         return path
 
     return _write
+
+
+# A synthetic satellite pass and a ZTF-like image centred on it, shared by the command line
+# and MCP server tests.
+
+
+@pytest.fixture(scope="module")
+def pass_start():
+    from .test_predict import SAT, _first_high_pass
+
+    return _first_high_pass(SAT)
+
+
+@pytest.fixture
+def image_on_satellite(write_fits, pass_start):
+    """A 30 s ZTF-like exposure centred where the synthetic satellite is at mid-exposure."""
+    from astropy.time import TimeDelta
+
+    from .test_predict import SAT, _radec_at
+
+    ra, dec = _radec_at(SAT, pass_start + TimeDelta(15, format="sec"))
+    return write_fits(
+        shape=(1000, 1000),
+        wcs_kwargs={"ra": ra, "dec": dec, "scale_arcsec": 3.0},
+        DATE_OBS=pass_start.isot,
+        EXPTIME=30.0,
+        TELESCOP="P48",
+    )
+
+
+@pytest.fixture
+def elements_file(tmp_path):
+    from satlint.elements import to_tle
+
+    from .orbits import synthetic_elements
+    from .test_predict import SAT
+
+    path = tmp_path / "elements.tle"
+    path.write_text(to_tle([SAT, synthetic_elements(70002, raan_deg=280.0)]))
+    return path
