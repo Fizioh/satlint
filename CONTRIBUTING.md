@@ -78,7 +78,8 @@ pytest
 ```
 
 CI runs the same checks on every push and pull request. Tests must not use the network:
-mock HTTP calls and keep small fixtures in `tests/fixtures/`.
+mock HTTP calls, build synthetic data in the tests, and keep any small real file in
+`tests/fixtures/`.
 
 ## Data
 

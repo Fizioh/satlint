@@ -12,8 +12,8 @@ streaks with no predicted counterpart.
 
 ## Layout
 
-- `src/satlint/`: the library, the CLI and the MCP server
-- `tests/`: tests; small fixtures go in `tests/fixtures/`
+- `src/satlint/`: the library and the CLI (the MCP server is planned)
+- `tests/`: tests; synthetic images and orbits are built by the tests (`tests/conftest.py`, `tests/orbits.py`); a small real file, when one is needed, goes in `tests/fixtures/`
 - `docs/`: documentation, architecture decision records (`docs/adr/`) and validation
   reports (`docs/validation/`)
 
@@ -47,7 +47,7 @@ Run all three before you report a task as done.
 - Never merge a pull request. A human maintainer reviews and merges every change.
 - Never invent numbers. Results tables stay TBD until a reproducible measurement exists,
   produced by a command that is written down next to the result.
-- Tests must not hit the network. Mock HTTP calls and keep fixtures in `tests/fixtures/`.
+- Tests must not hit the network. Mock HTTP calls; build synthetic data in the tests, and keep any small real file in `tests/fixtures/`.
 - No secrets in code, tests, fixtures or logs. Space-Track credentials are read only from
   environment variables.
 - Do not add links to Linear or Notion.
