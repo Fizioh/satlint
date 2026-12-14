@@ -1,11 +1,17 @@
 name: Archive sample
 
 # Downloads a small sample of real ZTF science images from IRSA, runs satlint on them and
-# keeps the results (JSON reports, PNG overlays, streak catalogues) as workflow artifacts.
-# The images themselves are not kept. Runs by hand and on pull requests that change it.
+# keeps only the results (JSON reports, PNG overlays, streak catalogues) as a workflow
+# artifact. The images themselves are deleted after each run of satlint. Runs by hand and
+# on pull requests that change it. The numbers it prints are a smoke test of satlint on
+# real data, not a validation: see docs/validation/.
 
 on:
   workflow_dispatch:
+    inputs:
+      per_position:
+        description: Images per sky position
+        default: "1"
   pull_request:
     paths:
       - .github/workflows/archive-sample.yml
@@ -15,13 +21,29 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  ztf:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
-      - name: Query IRSA for ZTF science images
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
         run: |
-          set -x
-          base="https://irsa.ipac.caltech.edu/ibe/search/ztf/products/sci"
-          curl -sS --max-time 120 "$base?POS=10.68,41.27&ct=csv&WHERE=obsjd>2460676.5+AND+obsjd<2460690.5" -o q.csv || true
-          wc -l q.csv; head -c 3000 q.csv
+          uv venv --python 3.13
+          uv pip install -e ".[dev]"
+      - name: Run satlint on ZTF images
+        run: |
+          .venv/bin/python scripts/ztf_sample.py --out results \
+            --per-position "${{ inputs.per_position || '1' }}" | tee run.log
+          {
+            echo "## satlint on real ZTF images (smoke test, not a validation)"
+            sed -n '/^| Image/,$p' run.log
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          PATH: ${{ github.workspace }}/.venv/bin:/usr/bin:/bin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ztf-sample-results
+          path: results/
+          retention-days: 14
