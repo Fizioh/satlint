@@ -111,3 +111,29 @@ def test_image_without_wcs_is_an_error(tmp_path):
     fits.PrimaryHDU(np.zeros((10, 10), np.float32)).writeto(path)
     with pytest.raises(FitsMetadataError, match="celestial WCS"):
         read_exposure(path)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (
+            {"CTYPE1": "DEC--TAN", "CTYPE2": "RA---TAN", "CRVAL1": 2.0, "CRVAL2": 150.0},
+            "right ascension then declination",
+        ),
+        ({"CTYPE1": "GLON-TAN", "CTYPE2": "GLAT-TAN"}, "right ascension then declination"),
+        ({"RADESYS": "FK4"}, "unsupported RADESYS"),
+    ],
+)
+def test_only_equatorial_icrs_or_fk5_wcs_is_accepted(tmp_path, change, message):
+    header = make_header()
+    header.update({"DATE-OBS": "2026-03-01T03:00:00", "EXPTIME": 30.0, "TELESCOP": "P48"})
+    header.update(change)
+    path = tmp_path / "image.fits"
+    fits.PrimaryHDU(np.zeros((512, 512), dtype=np.float32), header=header).writeto(path)
+    with pytest.raises(FitsMetadataError, match=message):
+        read_exposure(path)
+
+
+def test_fk5_wcs_is_accepted(write_fits):
+    path = write_fits(DATE_OBS="2026-03-01T03:00:00", EXPTIME=30.0, TELESCOP="P48", RADESYS="FK5")
+    assert read_exposure(path).wcs.wcs.radesys == "FK5"

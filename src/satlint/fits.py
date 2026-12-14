@@ -90,6 +90,7 @@ def read_exposure(path: str | Path, hdu: int | None = None, site: Site | None = 
         wcs = _celestial_wcs(header)
         if wcs is None:
             raise FitsMetadataError(f"{path}[{index}]: no celestial WCS")
+        _check_equatorial(wcs, path, index)
         return Exposure(
             path=str(path),
             hdu=index,
@@ -116,6 +117,20 @@ def _celestial_wcs(header: fits.Header) -> WCS | None:
         except Exception:
             return None
     return wcs if wcs.has_celestial and wcs.naxis == 2 else None
+
+
+def _check_equatorial(wcs: WCS, path: str | Path, index: int) -> None:
+    """satlint compares the WCS with ICRS right ascension and declination, in that order."""
+    ctypes = [c.upper() for c in wcs.wcs.ctype]
+    if not (ctypes[0].startswith("RA") and ctypes[1].startswith("DEC")):
+        raise FitsMetadataError(
+            f"{path}[{index}]: the WCS must have right ascension then declination as its "
+            f"axes (CTYPE {ctypes[0]!r}, {ctypes[1]!r})"
+        )
+    frame = (wcs.wcs.radesys or "ICRS").strip().upper()
+    # FK5 (J2000) differs from ICRS by less than 0.1 arcsecond.
+    if frame not in ("ICRS", "FK5"):
+        raise FitsMetadataError(f"{path}[{index}]: unsupported RADESYS {frame!r}")
 
 
 def _start_time(header: fits.Header, path: str | Path) -> Time:
