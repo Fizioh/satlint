@@ -118,3 +118,67 @@ def test_predict_png(image_on_satellite, elements_file, tmp_path):
     )
     assert code == 0
     assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def _with_streak_on_the_prediction(path, elements_file, shift_px=0.0):
+    """Fill the image with noise and paint the predicted streak, shifted across the track."""
+    from astropy.io import fits
+
+    from satlint.elements import parse_tle
+    from satlint.fits import read_exposure
+    from satlint.predict import predict
+
+    from .test_detect import add_streak, noisy_image
+
+    exposure = read_exposure(path)
+    (track,) = predict(exposure, parse_tle(elements_file.read_text(), "file"))
+    seg = track.segments[0]
+    x0, y0 = seg.x0, seg.y0
+    x1, y1 = track.segments[-1].x1, track.segments[-1].y1
+    n = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+    nx, ny = -(y1 - y0) / n * shift_px, (x1 - x0) / n * shift_px
+    image = add_streak(noisy_image(exposure.shape), x0 + nx, y0 + ny, x1 + nx, y1 + ny, 60.0)
+    with fits.open(path, mode="update") as hdul:
+        hdul[0].data = image.astype("float32")
+    return track
+
+
+def test_lint_matches_the_detected_streak_and_writes_a_mask(
+    image_on_satellite, elements_file, tmp_path, capsys
+):
+    pytest.importorskip("skimage")
+    from astropy.io import fits
+
+    _with_streak_on_the_prediction(image_on_satellite, elements_file, shift_px=4.0)
+    mask = tmp_path / "mask.fits"
+    args = ["lint", str(image_on_satellite), "--elements", str(elements_file)]
+    assert main([*args, "--json", "--mask", str(mask)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    (s,) = report["streaks"]
+    assert s["status"] == "matched"
+    assert s["norad_id"] == 70001
+    assert 2 < s["offset_px"] < 7
+    assert report["not_detected"] == []
+    with fits.open(mask) as hdul:
+        assert hdul[0].data.shape == (1000, 1000)
+        assert hdul[0].data.sum() > 5000
+        assert hdul[0].header["CTYPE1"] == "RA---TAN"
+
+    assert main(args) == 0
+    assert "1 streaks detected, 1 matched with a known object" in capsys.readouterr().out
+
+
+def test_lint_flags_a_streak_off_every_prediction(image_on_satellite, elements_file, capsys):
+    pytest.importorskip("skimage")
+    _with_streak_on_the_prediction(image_on_satellite, elements_file, shift_px=80.0)
+    args = ["lint", str(image_on_satellite), "--elements", str(elements_file), "--json"]
+    assert main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [s["status"] for s in report["streaks"]] == ["unmatched"]
+    assert report["not_detected"] == [70001]
+
+
+def test_lint_unknown_detector_is_an_input_error(image_on_satellite, elements_file, capsys):
+    args = ["lint", str(image_on_satellite), "--elements", str(elements_file)]
+    assert main([*args, "--detector", "nope"]) == 2
+    assert "unknown detector" in capsys.readouterr().err

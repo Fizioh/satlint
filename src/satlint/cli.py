@@ -30,31 +30,59 @@ def build_parser() -> argparse.ArgumentParser:
             "whether each one was sunlit."
         ),
     )
-    predict.add_argument("image", type=Path, help="FITS image with a celestial WCS")
-    predict.add_argument("--hdu", type=int, help="HDU to use (default: first image with a WCS)")
-    predict.add_argument(
-        "--site",
-        metavar="LAT,LON,HEIGHT",
-        help="observatory latitude and longitude (degrees, east positive) and height (m), "
-        "when the image does not record it",
-    )
-    predict.add_argument(
-        "--elements",
-        type=Path,
-        metavar="FILE",
-        help="two- or three-line element file to use instead of downloading elements",
-    )
-    predict.add_argument(
-        "--step", type=float, default=1.0, help="sampling step in seconds (default: 1)"
-    )
-    predict.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    _add_inputs(predict)
     predict.add_argument(
         "--png",
         type=Path,
         metavar="FILE",
         help='also draw the image with the predicted tracks (needs "satlint[plot]")',
     )
+
+    lint = commands.add_parser(
+        "lint",
+        help="detect streaks in an image and match them with the predicted satellites",
+        description=(
+            "Detect the streaks in a FITS image, match each one with a predicted satellite "
+            "track, and list the streaks with no known object and the predicted tracks that "
+            "were not detected. Optionally write a mask of the detected streaks."
+        ),
+    )
+    _add_inputs(lint)
+    lint.add_argument("--detector", default="hough", help="streak detector to use (default: hough)")
+    lint.add_argument(
+        "--match-px",
+        type=float,
+        default=20.0,
+        help="largest distance across the track, in pixels, for a match (default: 20)",
+    )
+    lint.add_argument(
+        "--mask",
+        type=Path,
+        metavar="FILE",
+        help="write a FITS mask (1 on the detected streaks) with the WCS of the image",
+    )
     return parser
+
+
+def _add_inputs(command: argparse.ArgumentParser) -> None:
+    command.add_argument("image", type=Path, help="FITS image with a celestial WCS")
+    command.add_argument("--hdu", type=int, help="HDU to use (default: first image with a WCS)")
+    command.add_argument(
+        "--site",
+        metavar="LAT,LON,HEIGHT",
+        help="observatory latitude and longitude (degrees, east positive) and height (m), "
+        "when the image does not record it",
+    )
+    command.add_argument(
+        "--elements",
+        type=Path,
+        metavar="FILE",
+        help="two- or three-line element file to use instead of downloading elements",
+    )
+    command.add_argument(
+        "--step", type=float, default=1.0, help="sampling step in seconds (default: 1)"
+    )
+    command.add_argument("--json", action="store_true", help="print JSON instead of a table")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -65,28 +93,46 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "predict":
         return _predict(args)
+    if args.command == "lint":
+        return _lint(args)
     return 0  # pragma: no cover
 
 
-def _predict(args: argparse.Namespace) -> int:
-    from satlint.elements import ElementsError, parse_tle
-    from satlint.fits import FitsMetadataError, read_exposure
-    from satlint.predict import predict
-    from satlint.sources import SourceError, elements_for
+INPUT_ERRORS: tuple[type[Exception], ...] = (OSError, ValueError, ImportError)
 
+
+def _input_errors() -> tuple[type[Exception], ...]:
+    from satlint.detect import DetectorError
+    from satlint.elements import ElementsError
+    from satlint.fits import FitsMetadataError
+    from satlint.sources import SourceError
+
+    return (FitsMetadataError, ElementsError, SourceError, DetectorError, *INPUT_ERRORS)
+
+
+def _exposure_and_tracks(args: argparse.Namespace):
+    from satlint import sources
+    from satlint.elements import parse_tle
+    from satlint.fits import read_exposure
+    from satlint.predict import predict
+
+    site = _parse_site(args.site) if args.site else None
+    exposure = read_exposure(args.image, hdu=args.hdu, site=site)
+    if args.elements:
+        elements = parse_tle(args.elements.read_text(), source=f"file:{args.elements.name}")
+    else:
+        elements = sources.elements_for(exposure.mid)
+    return exposure, elements, predict(exposure, elements, step_s=args.step)
+
+
+def _predict(args: argparse.Namespace) -> int:
     try:
-        site = _parse_site(args.site) if args.site else None
-        exposure = read_exposure(args.image, hdu=args.hdu, site=site)
-        if args.elements:
-            elements = parse_tle(args.elements.read_text(), source=f"file:{args.elements.name}")
-        else:
-            elements = elements_for(exposure.mid)
-        tracks = predict(exposure, elements, step_s=args.step)
+        exposure, elements, tracks = _exposure_and_tracks(args)
         if args.png:
             from satlint.plot import plot_tracks
 
             plot_tracks(exposure, tracks, args.png)
-    except (FitsMetadataError, ElementsError, SourceError, OSError, ValueError, ImportError) as exc:
+    except _input_errors() as exc:
         print(f"satlint predict: {exc}", file=sys.stderr)
         return EXIT_INPUT_ERROR
 
@@ -96,6 +142,84 @@ def _predict(args: argparse.Namespace) -> int:
     else:
         _print_table(exposure, len(elements), tracks)
     return 0
+
+
+def _lint(args: argparse.Namespace) -> int:
+    from astropy.io import fits
+
+    from satlint.detect import detector
+    from satlint.match import match, streak_mask
+
+    try:
+        exposure, elements, tracks = _exposure_and_tracks(args)
+        data = fits.getdata(exposure.path, ext=exposure.hdu)
+        streaks = detector(args.detector)(data)
+        matches = match(tracks, streaks, max_offset_px=args.match_px)
+        if args.mask:
+            header = exposure.wcs.to_header()
+            header["SATLINT"] = (__version__, "satlint version that wrote this mask")
+            header["COMMENT"] = "1 on the pixels of detected streaks, 0 elsewhere"
+            fits.PrimaryHDU(streak_mask(data.shape, streaks), header=header).writeto(
+                args.mask, overwrite=True
+            )
+    except _input_errors() as exc:
+        print(f"satlint lint: {exc}", file=sys.stderr)
+        return EXIT_INPUT_ERROR
+
+    report = _report(exposure, len(elements), tracks)
+    report["detector"] = args.detector
+    report["streaks"] = [_match_report(m) for m in matches if m.streak is not None]
+    report["not_detected"] = [m.track.norad_id for m in matches if m.streak is None]
+    if args.json:
+        json.dump(report, sys.stdout, indent=2)
+        print()
+    else:
+        _print_lint(exposure, len(elements), tracks, matches)
+    return 0
+
+
+def _match_report(m) -> dict:
+    s = m.streak
+    out = {
+        "status": m.status,
+        "x0": round(s.x0, 1),
+        "y0": round(s.y0, 1),
+        "x1": round(s.x1, 1),
+        "y1": round(s.y1, 1),
+        "length_px": round(s.length_px, 1),
+        "snr": round(s.snr, 1),
+        "norad_id": None,
+        "name": None,
+    }
+    if m.track is not None:
+        out.update(
+            norad_id=m.track.norad_id,
+            name=m.track.name,
+            offset_px=round(m.offset_px, 1),
+            angle_diff_deg=round(m.angle_diff_deg, 2),
+        )
+    return out
+
+
+def _print_lint(exposure, n_elements: int, tracks, matches) -> None:
+    streaks = [m for m in matches if m.streak is not None]
+    matched = [m for m in streaks if m.track is not None]
+    missed = [m for m in matches if m.streak is None]
+    print(
+        f"{exposure.path}: {len(streaks)} streaks detected, {len(matched)} matched with a "
+        f"known object; {len(tracks)} predicted ({n_elements} objects checked), "
+        f"{len(missed)} not detected"
+    )
+    for m in streaks:
+        s = m.streak
+        who = f"{m.track.norad_id} {m.track.name}" if m.track else "UNMATCHED"
+        print(
+            f"  ({s.x0:6.0f},{s.y0:6.0f}) -> ({s.x1:6.0f},{s.y1:6.0f})  "
+            f"{s.length_px:5.0f} px  SNR {s.snr:6.0f}  {who}"
+        )
+    for m in missed:
+        lit = "sunlit" if m.track.sunlit else "in shadow"
+        print(f"  not detected: {m.track.norad_id} {m.track.name} ({lit})")
 
 
 def _parse_site(value: str):
