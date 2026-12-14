@@ -62,8 +62,9 @@ def parse_tle(text: str, source: str) -> list[ElementSet]:
 
 def _element_set(name: str, line1: str, line2: str, source: str) -> ElementSet:
     try:
-        norad_id = int(line1[2:7].strip())
-        Satrec.twoline2rv(line1, line2)  # validates the format
+        # sgp4 validates the format and decodes Alpha-5 numbers ("A1049" is 101049),
+        # used for objects numbered above 99999.
+        norad_id = int(Satrec.twoline2rv(line1, line2).satnum)
     except (ValueError, IndexError) as exc:
         raise ElementsError(f"invalid element set {line1[:20]!r}: {exc}") from exc
     return ElementSet(norad_id, name or str(norad_id), line1, line2, source)

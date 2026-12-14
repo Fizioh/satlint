@@ -46,3 +46,11 @@ def test_merge_keeps_one_set_per_object_and_later_wins():
         (70001, "celestrak-supplemental"),
         (70002, "celestrak"),
     }
+
+
+def test_alpha5_catalogue_numbers():
+    es = synthetic_elements(70001)
+    line1 = es.line1[:2] + "A1049" + es.line1[7:]
+    line2 = es.line2[:2] + "A1049" + es.line2[7:]
+    (back,) = parse_tle(f"NEW OBJECT\n{line1}\n{line2}\n", source="satchecker")
+    assert back.norad_id == 101049

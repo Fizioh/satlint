@@ -100,7 +100,9 @@ catalogue, with the operator-based supplemental elements replacing the general o
 Starlink), and otherwise from SatChecker, which returns for each object the element set
 nearest to the exposure within 14 days. Downloads are cached under
 `$SATLINT_DATA_DIR/elements/`: CelesTrak files for 6 hours, SatChecker files for good, since
-elements at a past epoch do not change. Space-Track is not used yet.
+elements at a past epoch do not change. CelesTrak refuses repeated downloads of the same
+data (HTTP 403): satlint then uses its cached copy if it is less than 3 days old, and
+otherwise falls back to SatChecker. Space-Track is not used yet.
 
 ## Outputs
 
@@ -188,11 +190,19 @@ pytest
 | Level | Where | Needs | Run with |
 | --- | --- | --- | --- |
 | Unit | `tests/` | nothing: no network access, HTTP is mocked, fixtures in `tests/fixtures/` | `pytest` |
+| Live | `tests/live/` | network access to CelesTrak and SatChecker | `SATLINT_LIVE=1 pytest -m live -s` |
 
 CI runs the linter and the tests on Python 3.11 and 3.13 for every push and pull request. A
 `package` job also builds the sdist and wheel, checks their metadata with
 `twine check --strict`, installs the wheel alone in a clean environment and runs the
 installed command, so what would be published to PyPI is tested as such.
+
+A separate workflow, **Live data check** (`.github/workflows/live-data.yml`), calls the real
+services: it downloads the current CelesTrak elements (with the Starlink supplemental set)
+and SatChecker elements at a past date, checks their counts, sources and ages, and predicts
+the track of the ISS for an observer right under it. It runs by hand (Actions tab, "Run
+workflow"), every Monday, and on pull requests that change the download code; its results
+are in the run summary.
 
 ## Technical note
 

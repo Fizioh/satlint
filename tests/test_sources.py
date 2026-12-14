@@ -6,7 +6,6 @@ import httpx
 import pytest
 from astropy.time import Time
 
-from satlint import sources
 from satlint.elements import to_tle
 from satlint.sources import SourceError, data_dir, elements_for
 
@@ -17,29 +16,8 @@ RECENT = Time("2026-03-09T03:00:00", scale="utc")
 OLD = Time("2025-06-01T00:00:00", scale="utc")
 
 
-def satchecker_page(sets, total, page=1, per_page=1000):
-    data = [
-        {
-            "data_source": "spacetrack",
-            "date_collected": "2025-06-01 12:00:00 UTC",
-            "epoch": "2025-06-01 00:00:00 UTC",
-            "satellite_id": es.norad_id,
-            "satellite_name": es.name,
-            "tle_line1": es.line1,
-            "tle_line2": es.line2,
-        }
-        for es in sets
-    ]
-    return [
-        {
-            "data": data,
-            "page": page,
-            "per_page": per_page,
-            "source": "IAU CPS SatChecker",
-            "total_results": total,
-            "version": "1.x",
-        }
-    ]
+def satchecker_text(sets):
+    return to_tle(sets)
 
 
 class Fake:
@@ -89,43 +67,32 @@ def test_recent_exposure_merges_celestrak_and_supplemental(tmp_path):
     assert (tmp_path / "elements" / "celestrak-supplemental-starlink.tle").exists()
 
 
-def test_old_exposure_reads_every_satchecker_page(tmp_path):
+def test_old_exposure_reads_satchecker_in_one_request(tmp_path):
     all_sets = [synthetic_elements(70001 + i) for i in range(5)]
-    per_page = 2
 
     def handler(request):
         params = request.url.params
+        assert params["format"] == "txt"
         assert params["before_only"] == "false"
         assert float(params["epoch"]) == pytest.approx(OLD.jd, abs=0.01)
-        page = int(params["page"])
-        chunk = all_sets[(page - 1) * per_page : page * per_page]
-        return httpx.Response(200, json=satchecker_page(chunk, len(all_sets), page, per_page))
+        return httpx.Response(200, text=satchecker_text(all_sets))
 
     fake = Fake(handler)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(sources, "SATCHECKER_PER_PAGE", per_page)
-        sets = elements_for(OLD, client=fake.client(), now=NOW, cache_dir=tmp_path)
-
-    assert len(fake.requests) == 3
+    sets = elements_for(OLD, client=fake.client(), now=NOW, cache_dir=tmp_path)
+    assert len(fake.requests) == 1
     assert sorted(es.norad_id for es in sets) == [70001, 70002, 70003, 70004, 70005]
     assert {es.source for es in sets} == {"satchecker"}
 
 
-def test_satchecker_stops_on_an_empty_page(tmp_path):
-    def handler(request):
-        page = int(request.url.params["page"])
-        chunk = [synthetic_elements(70001)] if page == 1 else []
-        return httpx.Response(200, json=satchecker_page(chunk, total=5000, page=page))
-
-    fake = Fake(handler)
-    sets = elements_for(OLD, client=fake.client(), now=NOW, cache_dir=tmp_path)
-    assert [es.norad_id for es in sets] == [70001]
-    assert len(fake.requests) == 2
+def test_satchecker_empty_answer_is_a_source_error(tmp_path):
+    fake = Fake(lambda request: httpx.Response(200, text=""))
+    with pytest.raises(SourceError, match="no element set"):
+        elements_for(OLD, client=fake.client(), now=NOW, cache_dir=tmp_path)
 
 
 def test_satchecker_cache_is_reused(tmp_path):
     def handler(request):
-        return httpx.Response(200, json=satchecker_page([synthetic_elements(70001)], 1))
+        return httpx.Response(200, text=satchecker_text([synthetic_elements(70001)]))
 
     fake = Fake(handler)
     first = elements_for(OLD, client=fake.client(), now=NOW, cache_dir=tmp_path)
@@ -155,7 +122,7 @@ def test_celestrak_failure_falls_back_to_satchecker(tmp_path):
     def handler(request):
         if request.url.host == "celestrak.org":
             raise httpx.ConnectError("unreachable", request=request)
-        return httpx.Response(200, json=satchecker_page([synthetic_elements(70001)], 1))
+        return httpx.Response(200, text=satchecker_text([synthetic_elements(70001)]))
 
     fake = Fake(handler)
     sets = elements_for(RECENT, client=fake.client(), now=NOW, cache_dir=tmp_path)
@@ -175,8 +142,8 @@ def test_data_dir_follows_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("SATLINT_DATA_DIR", str(tmp_path / "data"))
     assert data_dir() == tmp_path / "data"
 
-    body = satchecker_page([synthetic_elements()], 1)
-    fake = Fake(lambda request: httpx.Response(200, json=body))
+    body = satchecker_text([synthetic_elements()])
+    fake = Fake(lambda request: httpx.Response(200, text=body))
     elements_for(OLD, client=fake.client(), now=NOW)
     assert list((tmp_path / "data" / "elements").glob("satchecker-*.tle"))
 
@@ -184,3 +151,26 @@ def test_data_dir_follows_the_environment(tmp_path, monkeypatch):
 def test_data_dir_default(monkeypatch):
     monkeypatch.delenv("SATLINT_DATA_DIR", raising=False)
     assert data_dir() == Path.home() / ".cache" / "satlint"
+
+
+def test_celestrak_refusal_uses_the_older_copy(tmp_path):
+    ok = Fake(celestrak_handler([synthetic_elements(70002)], [synthetic_elements(70001)]))
+    elements_for(RECENT, client=ok.client(), now=NOW, cache_dir=tmp_path)
+    old = time.time() - 7 * 3600  # past the 6 hour cache, within 3 days
+    for path in (tmp_path / "elements").glob("celestrak-*.tle"):
+        os.utime(path, (old, old))
+
+    refused = Fake(lambda request: httpx.Response(403, text="Forbidden"))
+    sets = elements_for(RECENT, client=refused.client(), now=NOW, cache_dir=tmp_path)
+    assert {es.norad_id for es in sets} == {70001, 70002}
+    assert len(refused.requests) == 2  # both downloads tried, both refused
+
+
+def test_celestrak_refusal_without_a_copy_explains_why(tmp_path):
+    def handler(request):
+        if request.url.host == "celestrak.org":
+            return httpx.Response(403, text="Forbidden")
+        return httpx.Response(500)
+
+    with pytest.raises(SourceError, match="refuses repeated downloads"):
+        elements_for(RECENT, client=Fake(handler).client(), now=NOW, cache_dir=tmp_path)
