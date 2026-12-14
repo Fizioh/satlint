@@ -35,8 +35,13 @@ dependencies = [
 plot = [
     "matplotlib>=3.8",
 ]
+# Needed by the "hough" streak detector only.
+hough = [
+    "scikit-image>=0.24",
+]
 dev = [
     "matplotlib>=3.8",
+    "scikit-image>=0.24",
     "pre-commit>=4",
     "pytest>=8.2",
     "ruff>=0.8",

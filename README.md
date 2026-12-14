@@ -85,6 +85,25 @@ orbital elements: geometric directions (no annual aberration correction, up to a
 arcseconds), a cylindrical Earth shadow for the illumination flag, and the exposure taken as
 one continuous interval.
 
+Streak detectors share one interface: a function that takes the image as an array and
+returns the streaks found, as segments in pixels with a signal-to-noise ratio. satlint ships
+a Hough detector (`pip install "satlint[hough]"`); other packages can add theirs through the
+`satlint.detectors` entry point group.
+
+```python
+from astropy.io import fits
+from satlint.detect import detector
+
+data = fits.getdata("image.fits")
+for s in detector("hough")(data):
+    print(round(s.x0), round(s.y0), round(s.x1), round(s.y1), round(s.snr))
+```
+
+The Hough detector keeps pixels 2 sigma above the background, joins the collinear pieces it
+finds, follows each line to where its signal starts and stops, and rejects rows of stars by
+asking for a continuous signal along the streak. It misses faint streaks: finding them
+along the predicted tracks is the job of the planned matched filter.
+
 ## Configuration
 
 satlint is meant to work without any account. Settings are read from environment variables
