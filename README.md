@@ -221,6 +221,11 @@ false positives per trial. The protocol is
 [docs/validation/injection-recovery-protocol.md](docs/validation/injection-recovery-protocol.md);
 it is a draft, and no figure is published before it is fixed.
 
+The accuracy of the predicted tracks, and the width of the uncertainty corridor, will be
+measured on real trails in ZTF and DECam images under
+[docs/validation/prediction-protocol.md](docs/validation/prediction-protocol.md), also a
+draft for now.
+
 ```bash
 satlint-bench --detectors hough,mrt --peaks 0.5,1,2,4,8 --trials 200 --output rows.csv
 ```
