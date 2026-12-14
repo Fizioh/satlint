@@ -14,17 +14,18 @@ It is built for observatories, survey teams, amateur astronomers and researchers
 the impact of satellite constellations on the night sky. It uses only public orbital
 elements and public archive images.
 
-> **Status: pre-alpha, prediction only, not yet validated on real images.** `satlint predict`
-> lists the satellites expected to cross an image and their tracks in pixels. It is tested on
-> synthetic images and orbits only; no accuracy figure is published until a validation report
-> backs it (see [Measuring accuracy](#measuring-accuracy)). Detection is not available yet.
+> **Status: pre-alpha, not yet validated on real images.** `satlint predict` lists the
+> satellites expected to cross an image and their tracks in pixels; `satlint lint` detects the
+> streaks and matches them with those predictions. Both are tested on synthetic images and
+> orbits only; no accuracy figure is published until a validation report backs it (see
+> [Measuring accuracy](#measuring-accuracy)).
 
 ## Commands and MCP tools
 
 | Command / tool | Input | Output | Status |
 | --- | --- | --- | --- |
 | `predict` | a FITS image (WCS, exposure start and duration, observatory) | each satellite expected to cross the image: track in pixels with entry and exit times, source and age of the orbital elements, illumination flag | available |
-| `lint` | a FITS image | a streak mask, a catalogue of detected streaks matched to known objects, and the unmatched streaks | planned (v0.2) |
+| `lint` | a FITS image | the detected streaks, each matched to a known object or flagged as unmatched, the predicted tracks not detected, and a mask of the streaks | available (Hough detector); catalogue output planned (v0.2) |
 | `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks | planned (v0.4) |
 
 The uncertainty corridor of each predicted track, from the age of the elements, is planned
@@ -60,6 +61,25 @@ demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects che
 - `--json` prints the full result, `--hdu N` picks an extension, `--step S` sets the sampling
   step in seconds (default 1). Input errors exit with status 2 and a message.
 - Space-based observatories such as HST are not supported yet.
+
+`satlint lint` adds detection to the prediction. On a synthetic image with one predicted
+satellite trail and one streak that no known object explains
+(`satlint lint demo.fits --elements demo.tle --mask mask.fits`):
+
+```text
+demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 objects checked), 0 not detected
+  (   307,     9) -> (   688,   989)   1051 px  SNR    166  70001 TEST-70001
+  (   698,   651) -> (   102,   899)    646 px  SNR    129  UNMATCHED
+```
+
+- A streak matches a prediction when it runs in the same direction and lies within
+  `--match-px` pixels (default 20) across the predicted track; it may start and end earlier
+  or later along it, because that is where the error of public orbital elements goes.
+- Predicted tracks with no detected streak are listed as "not detected", with their
+  illumination flag: a satellite in the Earth's shadow leaves no trail.
+- `--mask FILE` writes a FITS file with the image WCS, 1 on the detected streaks.
+- `--detector NAME` picks the detector (default `hough`, which needs
+  `pip install "satlint[hough]"`).
 
 ## Use with an MCP client
 
@@ -132,8 +152,14 @@ checked, and for each track: NORAD id, name, illumination flag, entry and exit t
 in pixels, the source, epoch and age (days, positive when older than the exposure) of the
 elements, and the segments in pixels.
 
-Planned for `lint`: a mask written as a separate FITS file by default (`--write-dq` to write it into the
-image's data quality extension), a Parquet catalogue of streaks and a VOTable export.
+`satlint lint --json` returns the same fields, the detector used, each detected streak (ends
+in pixels, length, signal-to-noise ratio, status `matched` or `unmatched`, and for a match the
+NORAD id, name, distance across the track and angle difference), and the NORAD ids of the
+predicted tracks that were not detected. `--mask FILE` writes the streak mask as a separate
+FITS file.
+
+Planned for `lint`: `--write-dq` to write the mask into the image's data quality extension,
+a Parquet catalogue of streaks and a VOTable export.
 
 ## Measuring accuracy
 
@@ -156,7 +182,8 @@ validation report uses them.
 
 ## What satlint does not do (yet)
 
-- No detection yet: `predict` says where trails are expected, not whether they are there.
+- Faint streaks are missed: the Hough detector needs a streak a few sigma above the noise;
+  the matched filter along predicted tracks is planned.
 - No uncertainty corridor yet: a track is the nominal position from the elements.
 - No space-based observatories (HST) yet.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
