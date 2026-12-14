@@ -1,9 +1,9 @@
 # Protocol: prediction of satellite trails in archive images
 
-- **Version:** 0.1, draft proposed for review
-- **Status:** Draft. The maintainer reviews it, fixes the thresholds below, and dates it
-  before any measurement. The measurement script does not exist yet; it is written after
-  this protocol is fixed. Until then no prediction accuracy is published.
+- **Version:** 1.0
+- **Status:** Fixed on 2026-12-14 by the maintainer, before any measurement. The
+  measurement script is written after this date; until its report is published, no
+  prediction accuracy is claimed.
 - **Rule:** once dated, this protocol is fixed. A change after a run is a new version of
   this file, with its date and the reason, and results are published for every version,
   including disappointing ones.
@@ -36,7 +36,7 @@ The answer sets the width of the uncertainty corridor drawn around each predicte
 | Item | Value |
 | --- | --- |
 | Archives | ZTF science images (IRSA), DECam images (NOIRLab) |
-| Selection | images chosen by a query on date and pointing only, listed with their identifiers in the report before the run (proposed: 200 ZTF and 50 DECam images taken in 2025, spread over the year and the sky) |
+| Selection | images chosen by a query on date and pointing only, listed with their identifiers in the report before the run (200 ZTF and 50 DECam images taken in 2025, spread over the year and the sky) |
 | Satellites | every object predicted to cross a selected image and sunlit |
 | Elements | SatChecker, at the exposure time (`satlint.sources`), stored with the results |
 | satlint version | the commit the measurement runs on, recorded with the results |
@@ -65,16 +65,19 @@ bin, on half of the images (chosen at random with seed 0). Its **coverage** is t
 measured on the other half: the share of reference trails lying entirely inside the
 corridor of their predicted track.
 
-## Acceptance thresholds (to be fixed by the maintainer before the run)
+## Acceptance thresholds
 
-Proposed, for discussion:
+Fixed before the run; a claim is made only if its threshold is met.
 
 | Claim | Threshold |
 | --- | --- |
 | Predictions follow the real trail across the track | median cross-track offset ≤ 10 arcsec for elements younger than 2 days |
 | The corridor means what it says | coverage ≥ 90% on the held-out half |
-| satlint and SatChecker see the same objects | ≥ 98% of objects predicted by both |
 
+**Check, not a claim:** the share of objects predicted by both satlint and SatChecker is
+reported, and expected to be at least 98%. Both use the same kind of orbital elements, so
+this checks the code, not the accuracy of the predictions; a lower value is investigated
+as a possible bug before any other result is published.
 ## Output
 
 `docs/validation/YYYY-MM-prediction.md` from `docs/validation/TEMPLATE.md`, with the image list, the
