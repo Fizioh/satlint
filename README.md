@@ -14,23 +14,49 @@ It is built for observatories, survey teams, amateur astronomers and researchers
 the impact of satellite constellations on the night sky. It uses only public orbital
 elements and public archive images.
 
-> **Status: pre-alpha, nothing to run yet.** The repository is being set up. No accuracy
-> figure is published until a validation report backs it (see
-> [Measuring accuracy](#measuring-accuracy)).
+> **Status: pre-alpha, prediction only, not yet validated on real images.** `satlint predict`
+> lists the satellites expected to cross an image and their tracks in pixels. It is tested on
+> synthetic images and orbits only; no accuracy figure is published until a validation report
+> backs it (see [Measuring accuracy](#measuring-accuracy)). Detection is not available yet.
 
 ## Commands and MCP tools
 
-Planned. The table below is the target of the first versions; see the [roadmap](#roadmap).
+| Command / tool | Input | Output | Status |
+| --- | --- | --- | --- |
+| `predict` | a FITS image (WCS, exposure start and duration, observatory) | each satellite expected to cross the image: track in pixels with entry and exit times, source and age of the orbital elements, illumination flag | available |
+| `lint` | a FITS image | a streak mask, a catalogue of detected streaks matched to known objects, and the unmatched streaks | planned (v0.2) |
+| `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks | planned (v0.4) |
 
-| Command / tool | Input | Output |
-| --- | --- | --- |
-| `predict` | a FITS image (WCS, exposure time, observatory) | the expected track of each satellite in the field, in pixels, with an uncertainty corridor and an illumination flag |
-| `lint` | a FITS image | a streak mask, a catalogue of detected streaks matched to known objects, and the unmatched streaks |
-| `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks |
+The uncertainty corridor of each predicted track, from the age of the elements, is planned
+for v0.1.
 
 ## Try it in one command
 
-Planned for the first release on PyPI.
+Until the first release on PyPI, [uv](https://docs.astral.sh/uv/) can fetch and run satlint
+from GitHub, from any directory:
+
+```bash
+uvx --from git+https://github.com/Fizioh/satlint satlint predict image.fits
+```
+
+On a synthetic test image, with synthetic orbits in `demo.tle`
+(`satlint predict demo.fits --elements demo.tle`):
+
+```text
+demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects checked, 1 expected to cross
+ NORAD  name                     lit  enters (UTC)                px  elements
+ 70001  TEST-70001               yes  2026-03-01T13:19:44.290   1073  file:demo.tle, +0.6 d
+```
+
+- The image needs a celestial WCS, an exposure start (`DATE-BEG`, `DATE-OBS` or `MJD-OBS`) and
+  an exposure time (`EXPTIME`). The observatory is read from `OBSGEO-*`, or recognised from
+  `TELESCOP`/`INSTRUME` for ZTF (Palomar) and DECam (Cerro Tololo); otherwise give it with
+  `--site LAT,LON,HEIGHT`.
+- `--elements FILE` uses a two- or three-line element file instead of downloading elements
+  (see [Configuration](#configuration)), which also lets satlint run offline.
+- `--json` prints the full result, `--hdu N` picks an extension, `--step S` sets the sampling
+  step in seconds (default 1). Input errors exit with status 2 and a message.
+- Space-based observatories such as HST are not supported yet.
 
 ## Use with an MCP client
 
@@ -38,7 +64,23 @@ Planned (MCP server, after the catalogue).
 
 ## Python API
 
-Planned.
+```python
+from satlint.fits import read_exposure
+from satlint.predict import predict
+from satlint.sources import elements_for
+
+exposure = read_exposure("image.fits")
+for track in predict(exposure, elements_for(exposure.mid)):
+    print(track.norad_id, track.name, track.enters.isot, round(track.length_px))
+    for s in track.segments:  # pixel coordinates, 0-based, with entry and exit times
+        print(s.x0, s.y0, s.x1, s.y1, s.t0.isot, s.t1.isot)
+```
+
+All satellites are propagated at once with SGP4 over the exposure, seen from the observatory
+and projected with the image WCS. Simplifications, small compared with the error of public
+orbital elements: geometric directions (no annual aberration correction, up to about 20
+arcseconds), a cylindrical Earth shadow for the illumination flag, and the exposure taken as
+one continuous interval.
 
 ## Configuration
 
@@ -59,7 +101,12 @@ elements at a past epoch do not change. Space-Track is not used yet.
 
 ## Outputs
 
-Planned: a mask written as a separate FITS file by default (`--write-dq` to write it into the
+`satlint predict --json` returns the image, exposure and site it used, the number of objects
+checked, and for each track: NORAD id, name, illumination flag, entry and exit times, length
+in pixels, the source, epoch and age (days, positive when older than the exposure) of the
+elements, and the segments in pixels.
+
+Planned for `lint`: a mask written as a separate FITS file by default (`--write-dq` to write it into the
 image's data quality extension), a Parquet catalogue of streaks and a VOTable export.
 
 ## Measuring accuracy
@@ -70,7 +117,9 @@ result is published as is. No report yet.
 
 ## What satlint does not do (yet)
 
-- It does not run: the prediction engine is the first milestone.
+- No detection yet: `predict` says where trails are expected, not whether they are there.
+- No uncertainty corridor yet: a track is the nominal position from the elements.
+- No space-based observatories (HST) yet.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
 - No radio frequency interference analysis (planned for a later phase).
 - No hosted service: everything runs locally.
