@@ -102,7 +102,9 @@ nearest to the exposure within 14 days. Downloads are cached under
 `$SATLINT_DATA_DIR/elements/`: CelesTrak files for 6 hours, SatChecker files for good, since
 elements at a past epoch do not change. CelesTrak refuses repeated downloads of the same
 data (HTTP 403): satlint then uses its cached copy if it is less than 3 days old, and
-otherwise falls back to SatChecker. Space-Track is not used yet.
+otherwise falls back to SatChecker. If SatChecker fails too and a Space-Track.org account
+is configured, current elements come from Space-Track (one login and one query, cached
+6 hours, well within its usage limits).
 
 ## Outputs
 
@@ -172,7 +174,7 @@ Hugging Face, MCP server.
 | --- | --- | --- |
 | [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | used by `satlint.sources`, cached locally |
 | [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | used by `satlint.sources`, cached locally |
-| [Space-Track.org](https://www.space-track.org) | fallback source of orbital elements (account needed) | planned |
+| [Space-Track.org](https://www.space-track.org) | last fallback for current orbital elements (free account, credentials from the environment only) | used by `satlint.sources`, cached locally |
 | [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | planned |
 | [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | planned |
 | [DECam](https://astroarchive.noirlab.edu) (NOIRLab) | deep ground-based images | planned |

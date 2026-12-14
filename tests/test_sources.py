@@ -174,3 +174,53 @@ def test_celestrak_refusal_without_a_copy_explains_why(tmp_path):
 
     with pytest.raises(SourceError, match="refuses repeated downloads"):
         elements_for(RECENT, client=Fake(handler).client(), now=NOW, cache_dir=tmp_path)
+
+
+def _failing_celestrak_and_satchecker(space_track_sets, *, login_ok=True):
+    def handler(request):
+        host = request.url.host
+        if host == "www.space-track.org":
+            if request.url.path == "/ajaxauth/login":
+                body = '""' if login_ok else '{"Login":"Failed"}'
+                return httpx.Response(200, text=body)
+            return httpx.Response(200, text=to_tle(space_track_sets))
+        return httpx.Response(503)
+
+    return handler
+
+
+def test_spacetrack_is_the_last_fallback_when_credentials_are_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPACETRACK_USER", "someone@example.org")
+    monkeypatch.setenv("SPACETRACK_PASSWORD", "not-a-real-password")
+    fake = Fake(_failing_celestrak_and_satchecker([synthetic_elements(70001)]))
+
+    sets = elements_for(RECENT, client=fake.client(), now=NOW, cache_dir=tmp_path)
+
+    assert [es.source for es in sets] == ["spacetrack"]
+    assert fake.hosts()[-2:] == ["www.space-track.org", "www.space-track.org"]
+    login = next(r for r in fake.requests if r.url.path == "/ajaxauth/login")
+    assert login.method == "POST"
+    # Cached: a second call does not log in again.
+    count = len(fake.requests)
+    elements_for(RECENT, client=fake.client(), now=NOW, cache_dir=tmp_path)
+    assert "www.space-track.org" not in fake.hosts()[count:]
+
+
+def test_spacetrack_is_not_used_without_credentials(tmp_path, monkeypatch):
+    monkeypatch.delenv("SPACETRACK_USER", raising=False)
+    monkeypatch.delenv("SPACETRACK_PASSWORD", raising=False)
+    fake = Fake(_failing_celestrak_and_satchecker([synthetic_elements(70001)]))
+
+    with pytest.raises(SourceError):
+        elements_for(RECENT, client=fake.client(), now=NOW, cache_dir=tmp_path)
+    assert "www.space-track.org" not in fake.hosts()
+
+
+def test_spacetrack_refused_login_is_explained_without_the_password(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPACETRACK_USER", "someone@example.org")
+    monkeypatch.setenv("SPACETRACK_PASSWORD", "not-a-real-password")
+    fake = Fake(_failing_celestrak_and_satchecker([], login_ok=False))
+
+    with pytest.raises(SourceError, match="login refused") as info:
+        elements_for(RECENT, client=fake.client(), now=NOW, cache_dir=tmp_path)
+    assert "not-a-real-password" not in str(info.value)
