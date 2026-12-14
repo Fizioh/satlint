@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     lint.add_argument(
         "--no-guided",
         action="store_true",
-        help="skip the matched filter that finds fainter trails along the predicted tracks",
+        help="skip the matched filter that looks for fainter trails along the predicted tracks",
     )
     lint.add_argument(
         "--match-px",

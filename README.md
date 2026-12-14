@@ -84,7 +84,7 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
 - `--catalog FILE` writes the streak catalogue, as Parquet (`.parquet`, needs
   `pip install "satlint[parquet]"`) or VOTable (`.vot`, for TOPCAT and Aladin).
 - `--detector NAME` picks the detector: `hough` (default, needs
-  `pip install "satlint[hough]"`) or `mrt` (slower, finds fainter trails, needs
+  `pip install "satlint[hough]"`) or `mrt` (slower; how the two compare is what `satlint-bench` measures; needs
   `pip install "satlint[mrt]"`).
 - Along each predicted track, a matched filter also looks for trails too faint for the
   detector: the image is averaged (median) along lines parallel to the track, for every
@@ -138,10 +138,10 @@ along the predicted tracks is the job of the matched filter of `satlint lint`.
 
 The `mrt` detector runs findsat_mrt with its own checks (signal-to-noise ratio, width,
 persistence along the trail). The transform grows fast with the image size, so an image
-larger than 512 pixels on a side is first averaged by blocks; this also makes long faint
-trails stand out. The lines it returns cross the whole image, and satlint places the ends
-where the signal is along them, to within a few reduced pixels. On a 3080 × 3072 image it
-takes about 10 seconds on one core.
+larger than 512 pixels on a side is first averaged by blocks. The lines it returns cross
+the whole image and can be a fraction of a degree off: satlint adjusts each line to the
+signal, then places the ends where the signal is, to within a few reduced pixels. On a
+3080 × 3072 image it takes about 10 seconds on one core.
 
 ## Configuration
 
