@@ -29,6 +29,12 @@ ISS = 25544
 TS = load.timescale(builtin=True)
 
 
+@pytest.fixture(scope="module")
+def cache(tmp_path_factory):
+    """One cache for all live checks: CelesTrak refuses repeated downloads (HTTP 403)."""
+    return tmp_path_factory.mktemp("satlint-cache")
+
+
 def _summary(line: str) -> None:
     print(line)
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -37,9 +43,9 @@ def _summary(line: str) -> None:
             fh.write(f"- {line}\n")
 
 
-def test_current_elements_from_celestrak(tmp_path):
+def test_current_elements_from_celestrak(cache):
     now = Time.now()
-    sets = elements_for(now, cache_dir=tmp_path)
+    sets = elements_for(now, cache_dir=cache)
     sources = {s.source for s in sets}
     ages = np.array([s.age_days(now) for s in sets])
     _summary(
@@ -51,9 +57,9 @@ def test_current_elements_from_celestrak(tmp_path):
     assert "celestrak-supplemental" in sources
 
 
-def test_historical_elements_from_satchecker(tmp_path):
+def test_historical_elements_from_satchecker(cache):
     t = Time("2025-06-01T06:00:00", scale="utc")
-    sets = elements_for(t, cache_dir=tmp_path)
+    sets = elements_for(t, cache_dir=cache)
     ages = np.array([s.age_days(t) for s in sets])
     _summary(
         f"SatChecker at {t.isot}: {len(sets)} objects, element age from "
@@ -65,11 +71,11 @@ def test_historical_elements_from_satchecker(tmp_path):
     assert ISS in {s.norad_id for s in sets}
 
 
-def test_predict_finds_the_iss_overhead(tmp_path):
+def test_predict_finds_the_iss_overhead(cache):
     """An observer right under the ISS, looking up: the ISS must cross the image."""
     start = Time.now() - TimeDelta(600, format="sec")
     mid = start + TimeDelta(5, format="sec")
-    sets = elements_for(mid, cache_dir=tmp_path)
+    sets = elements_for(mid, cache_dir=cache)
     iss = next(s for s in sets if s.norad_id == ISS)
     sat = EarthSatellite(iss.line1, iss.line2, ts=TS)
     t_mid = TS.from_astropy(mid)

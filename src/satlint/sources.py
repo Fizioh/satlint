@@ -101,9 +101,16 @@ def _celestrak(client: httpx.Client, cache: Path) -> list[ElementSet]:
 def _cached_or_download(
     client: httpx.Client, path: Path, url: str, source: str
 ) -> list[ElementSet]:
-    if path.exists() and time.time() - path.stat().st_mtime < CELESTRAK_CACHE_SECONDS:
+    age_s = time.time() - path.stat().st_mtime if path.exists() else None
+    if age_s is not None and age_s < CELESTRAK_CACHE_SECONDS:
         return parse_tle(path.read_text(), source)
-    text = _get(client, url, source).text
+    try:
+        text = _get(client, url, source).text
+    except SourceError:
+        # CelesTrak refuses repeated downloads (HTTP 403); an older copy is still usable.
+        if age_s is not None and age_s < RECENT_DAYS * 86400:
+            return parse_tle(path.read_text(), source)
+        raise
     try:
         sets = parse_tle(text, source)
     except ElementsError as exc:
@@ -157,6 +164,14 @@ def _get(client: httpx.Client, url: str, source: str, params: dict | None = None
             url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_SECONDS
         )
         response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        hint = ""
+        if exc.response.status_code == 403 and source.startswith("celestrak"):
+            hint = (
+                " (CelesTrak refuses repeated downloads of the same data; satlint keeps a "
+                "copy for 6 hours in its cache, so wait before trying again)"
+            )
+        raise SourceError(f"{source}: request to {url} failed: {exc}{hint}") from exc
     except httpx.HTTPError as exc:
         raise SourceError(f"{source}: request to {url} failed: {exc}") from exc
     return response

@@ -184,3 +184,26 @@ def test_data_dir_follows_the_environment(tmp_path, monkeypatch):
 def test_data_dir_default(monkeypatch):
     monkeypatch.delenv("SATLINT_DATA_DIR", raising=False)
     assert data_dir() == Path.home() / ".cache" / "satlint"
+
+
+def test_celestrak_refusal_uses_the_older_copy(tmp_path):
+    ok = Fake(celestrak_handler([synthetic_elements(70002)], [synthetic_elements(70001)]))
+    elements_for(RECENT, client=ok.client(), now=NOW, cache_dir=tmp_path)
+    old = time.time() - 7 * 3600  # past the 6 hour cache, within 3 days
+    for path in (tmp_path / "elements").glob("celestrak-*.tle"):
+        os.utime(path, (old, old))
+
+    refused = Fake(lambda request: httpx.Response(403, text="Forbidden"))
+    sets = elements_for(RECENT, client=refused.client(), now=NOW, cache_dir=tmp_path)
+    assert {es.norad_id for es in sets} == {70001, 70002}
+    assert len(refused.requests) == 2  # both downloads tried, both refused
+
+
+def test_celestrak_refusal_without_a_copy_explains_why(tmp_path):
+    def handler(request):
+        if request.url.host == "celestrak.org":
+            return httpx.Response(403, text="Forbidden")
+        return httpx.Response(500)
+
+    with pytest.raises(SourceError, match="refuses repeated downloads"):
+        elements_for(RECENT, client=Fake(handler).client(), now=NOW, cache_dir=tmp_path)
