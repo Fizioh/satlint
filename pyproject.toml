@@ -39,12 +39,19 @@ plot = [
 parquet = [
     "pyarrow>=15",
 ]
+# Needed by the "mrt" streak detector only (acstools findsat_mrt).
+mrt = [
+    "acstools>=3.7",
+    "photutils>=1.9",
+]
 # Needed by the "hough" streak detector only.
 hough = [
     "scikit-image>=0.24",
 ]
 dev = [
+    "acstools>=3.7",
     "matplotlib>=3.8",
+    "photutils>=1.9",
     "pyarrow>=15",
     "scikit-image>=0.24",
     "pre-commit>=4",

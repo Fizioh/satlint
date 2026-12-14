@@ -2,7 +2,8 @@
 
 A detector takes an image (a 2-D array) and returns the streaks it found, as segments in
 pixel coordinates. Detectors are plugins: satlint ships ``hough`` (needs the ``hough``
-extra, scikit-image), and other packages can add their own through the
+extra, scikit-image) and ``mrt`` (acstools' findsat_mrt, needs the ``mrt`` extra), and
+other packages can add their own through the
 ``satlint.detectors`` entry point group, with a callable that has the same signature as
 :func:`hough`.
 
@@ -49,13 +50,17 @@ class DetectorError(RuntimeError):
 
 def available() -> list[str]:
     """Names of the detectors that can be loaded."""
-    return sorted({"hough", *(ep.name for ep in entry_points(group="satlint.detectors"))})
+    return sorted({"hough", "mrt", *(ep.name for ep in entry_points(group="satlint.detectors"))})
 
 
 def detector(name: str) -> Detector:
     """The detector called ``name``: built in, or from the ``satlint.detectors`` entry points."""
     if name == "hough":
         return hough
+    if name == "mrt":
+        from satlint.mrt import mrt
+
+        return mrt
     for ep in entry_points(group="satlint.detectors"):
         if ep.name == name:
             return ep.load()
