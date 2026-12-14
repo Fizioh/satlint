@@ -80,3 +80,11 @@ def test_streak_geometry():
     s = Streak(0, 0, 3, 4, 12.0, "x")
     assert s.length_px == 5
     assert Streak(3, 4, 0, 0, 1.0, "x").angle_deg == pytest.approx(s.angle_deg)
+
+
+def test_a_streak_crossing_the_whole_image_reaches_its_edges():
+    image = add_streak(noisy_image(), 0, 100, 599, 314, peak=60.0)
+    (s,) = hough(image)
+    xs = sorted([s.x0, s.x1])
+    assert xs[0] < 2
+    assert xs[1] > 597
