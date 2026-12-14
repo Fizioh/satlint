@@ -78,7 +78,7 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
 - Predicted tracks with no detected streak are listed as "not detected", with their
   illumination flag: a satellite in the Earth's shadow leaves no trail.
 - `--mask FILE` writes a FITS file with the image WCS, 1 on the detected streaks.
-  `--write-dq` instead sets a bit on those pixels in the image's own `DQ` extension, leaving
+  `--write-dq` also sets a bit on those pixels in the image's own `DQ` extension, leaving
   the other bits as they are, or adds a `DQ` extension if there is none; it changes the
   file. The bit is 16384 by default, the satellite bit of acstools (`--dq-bit`).
 - `--catalog FILE` writes the streak catalogue, as Parquet (`.parquet`, needs
@@ -148,12 +148,17 @@ Orbital elements come from CelesTrak when the exposure is within 3 days of now (
 catalogue, with the operator-based supplemental elements replacing the general ones for
 Starlink), and otherwise from SatChecker, which returns for each object the element set
 nearest to the exposure within 14 days. Downloads are cached under
-`$SATLINT_DATA_DIR/elements/`: CelesTrak files for 6 hours, SatChecker files for good, since
-elements at a past epoch do not change. CelesTrak refuses repeated downloads of the same
+`$SATLINT_DATA_DIR/elements/`: CelesTrak files for 6 hours, SatChecker files for good once
+the exposure is more than 14 days old (until then a newer element set can still be
+published, so the copy is kept 6 hours). CelesTrak refuses repeated downloads of the same
 data (HTTP 403): satlint then uses its cached copy if it is less than 3 days old, and
 otherwise falls back to SatChecker. If SatChecker fails too and a Space-Track.org account
 is configured, current elements come from Space-Track (one login and one query, cached
 6 hours, well within its usage limits).
+
+The CelesTrak active catalogue holds working satellites only, while SatChecker and
+Space-Track also return rocket bodies and debris. On an exposure within 3 days of now, a
+trail left by a rocket body is therefore reported as unmatched.
 
 ## Outputs
 
@@ -264,7 +269,7 @@ pytest
 
 | Level | Where | Needs | Run with |
 | --- | --- | --- | --- |
-| Unit | `tests/` | nothing: no network access, HTTP is mocked, fixtures in `tests/fixtures/` | `pytest` |
+| Unit | `tests/` | nothing: no network access, HTTP is mocked, synthetic images and orbits built by the tests | `pytest` |
 | Live | `tests/live/` | network access to CelesTrak and SatChecker | `SATLINT_LIVE=1 pytest -m live -s` |
 
 CI runs the linter and the tests on Python 3.11 and 3.13 for every push and pull request. A
