@@ -37,3 +37,11 @@ def test_mrt_on_a_reduced_image_returns_full_size_pixels():
 def test_mrt_on_pure_noise_finds_nothing():
     assert detector("mrt")(noisy_image((200, 300), seed=7)) == []
     assert detector("mrt")(np.zeros((50, 50))) == []
+
+
+def test_mrt_keeps_the_whole_of_a_vertical_trail():
+    image = add_streak(noisy_image((340, 340)), 150, 30, 150, 330, peak=40.0)
+    (s, *_) = detector("mrt")(image)
+    ys = sorted([s.y0, s.y1])
+    assert ys[0] < 40 and ys[1] > 320
+    assert abs(s.x0 - 150) < 3 and abs(s.x1 - 150) < 3
