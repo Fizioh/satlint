@@ -135,6 +135,9 @@ CI runs the linter and the tests on Python 3.11 and 3.13 for every push and pull
 `twine check --strict`, installs the wheel alone in a clean environment and runs the
 installed command, so what would be published to PyPI is tested as such.
 
+Releases are published to PyPI by the `Release` workflow when a version tag is pushed; the
+steps are in [docs/releasing.md](docs/releasing.md).
+
 ## Technical note
 
 Planned at the end of P3.
