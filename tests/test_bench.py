@@ -42,3 +42,16 @@ def test_command_line(tmp_path, capsys):
     assert "partial" in out.read_text().splitlines()[0]
     assert out.read_text().startswith("detector,peak_sigma,trial")
     assert main(["--peaks", "x"]) == 2
+
+
+def test_too_small_images_and_empty_runs_are_refused(capsys):
+    assert main(["--size", "64,64", "--trials", "1"]) == 2
+    assert "too small" in capsys.readouterr().err
+    assert main(["--size", "150,200", "--trials", "0"]) == 2
+
+
+def test_mrt_tolerance_grows_with_the_reduction():
+    from satlint.bench import MAX_OFFSET_PX, tolerance_px
+
+    assert tolerance_px("hough", (2048, 2048)) == MAX_OFFSET_PX
+    assert tolerance_px("mrt", (2048, 2048)) == 8.0

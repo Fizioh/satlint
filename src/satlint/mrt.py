@@ -3,12 +3,13 @@ detector interface.
 
 findsat_mrt sums the image along every line, finds the lines whose sum stands out, and
 keeps those whose signal is wide enough, strong enough and present along most of their
-length. It is slower than the Hough detector but finds fainter trails. It needs the ``mrt``
-extra (acstools and photutils).
+length. It is slower than the Hough detector. It needs the ``mrt`` extra (acstools and
+photutils).
 
 Large images are averaged down by blocks first (the transform grows fast with the image
 size), and the ends found on the reduced image are scaled back. findsat_mrt returns lines
-that cross the whole image; satlint then places the ends where the signal is along them.
+that cross the whole image, and can be a fraction of a degree off; satlint first adjusts
+each line's angle and offset to the signal, then places the ends where the signal is.
 """
 
 from __future__ import annotations
@@ -92,7 +93,7 @@ def mrt(
         if int(row["status"]) != 2:  # 2: passed every findsat_mrt check
             continue
         (x0, y0), (x1, y1) = np.asarray(row["endpoints"], dtype=float)
-        chord = Streak(x0, y0, x1, y1, float(row["snr"]), NAME)
+        chord = _refit(clipped, Streak(x0, y0, x1, y1, float(row["snr"]), NAME))
         e = _refine_ends(clipped, small_std, chord, from_peak=True, min_median_sigma=0.0)
         e = e or chord
         x0, y0, x1, y1 = ((v + 0.5) * factor - 0.5 for v in (e.x0, e.y0, e.x1, e.y1))
@@ -100,3 +101,32 @@ def mrt(
         if s.length_px >= min_length_px:
             streaks.append(s)
     return sorted(streaks, key=lambda s: -s.snr)
+
+
+def _refit(clipped: np.ndarray, s: Streak, max_angle_deg: float = 1.5, max_offset_px: float = 3.0):
+    """The line near ``s`` (rotated about its middle, shifted across) with the most signal.
+
+    findsat_mrt quantises angles; over a line crossing the image, a few tenths of a degree
+    take the trail out of a 3-pixel band at one end.
+    """
+    h, w = clipped.shape
+    mx, my = (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2
+    base = math.atan2(s.y1 - s.y0, s.x1 - s.x0)
+    half = s.length_px / 2
+    t = np.arange(-half, half + 1.0)
+    best, best_score = s, -np.inf
+    for da in np.radians(np.arange(-max_angle_deg, max_angle_deg + 1e-9, 0.1)):
+        ux, uy = math.cos(base + da), math.sin(base + da)
+        for o in np.arange(-max_offset_px, max_offset_px + 1e-9, 0.5):
+            xs = mx - o * uy + t * ux
+            ys = my + o * ux + t * uy
+            ok = (xs >= 0) & (xs <= w - 1) & (ys >= 0) & (ys <= h - 1)
+            if ok.sum() < 10:
+                continue
+            score = clipped[np.rint(ys[ok]).astype(int), np.rint(xs[ok]).astype(int)].sum()
+            if score > best_score:
+                end = np.flatnonzero(ok)
+                i, j = end[0], end[-1]
+                best_score = score
+                best = Streak(xs[i], ys[i], xs[j], ys[j], s.snr, s.detector)
+    return best

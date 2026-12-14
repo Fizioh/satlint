@@ -31,7 +31,9 @@ satellite (that depends on the orbital elements and is measured separately).
    elements.
 5. Classify each detection:
    - **recovered**: same direction within 2 degrees, both ends within 4 px of the trail's
-     line, and covering at least half of the trail's length;
+     line, and covering at least half of the trail's length. For `mrt`, which works on an
+     image reduced by blocks of k pixels, the 4 px become max(4, 2k) px, since its ends are
+     only known to one reduced pixel;
    - **partial**: on the line but covering less than half;
    - **false positive**: neither, and not already found in step 2.
 
@@ -53,7 +55,7 @@ a seeded generator: one command reproduces every row.
 
 - **Completeness** per detector and brightness: recovered trials / trials, with a 95%
   Wilson interval.
-- **Partial rate**: partial trials / trials.
+- **Partial**: number of partial trials, per detector and brightness.
 - **False positives per trial**: false positives / trials.
 
 The report gives the full table and the per-trial CSV (`--output`), not only a summary.
