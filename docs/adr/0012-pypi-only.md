@@ -7,7 +7,7 @@
 
 ## Context
 
-satlint is pure Python with pip-installable dependencies.
+satlint is written in Python, and all its dependencies install with pip on Linux, macOS and Windows.
 
 ## Decision
 

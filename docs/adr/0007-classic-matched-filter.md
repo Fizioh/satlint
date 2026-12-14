@@ -11,7 +11,7 @@ Blind detectors miss trails a little above the noise. Where a satellite is predi
 
 ## Decision
 
-We will search along each predicted track with a classic matched filter: a cross-track profile averaged along the track, filtered with the expected trail cross-section, its peak kept above a fixed signal-to-noise ratio, because this uses the prediction to gain sensitivity with a simple, well-understood method.
+We will search along each predicted track with a classic matched filter: a cross-track profile made of the median of the pixels along lines parallel to the track, filtered with the expected trail cross-section, its peak kept above a fixed signal-to-noise ratio, because this uses the prediction to gain sensitivity with a simple, well-understood method.
 
 ## Alternatives considered
 

@@ -11,18 +11,18 @@ Predicted positions must be turned into sky coordinates seen from the observator
 
 ## Decision
 
-We will compute topocentric positions with Skyfield's frames and time scales, and project them to pixels with astropy.wcs from the image header, because each is the reference tool for its step.
+We will compute topocentric positions with Skyfield's frames and time scales, and project them to pixels with astropy.wcs from the image header, because Skyfield handles satellite frames and observer positions directly, and astropy.wcs reads every distortion model found in real headers.
 
 ## Alternatives considered
 
 | Option | Why it was not chosen |
 | --- | --- |
-| astropy alone | slower and less direct for TEME to GCRS conversion of many objects |
+| astropy coordinates for every step | possible, but more code for the satellite frames and observer positions that Skyfield provides |
 | Own projection code | would not handle the distortion models of real headers |
 
 ## Consequences
 
-- Positive: positions agree with Skyfield to well below an arcsecond in the tests; real distortion models handled.
+- Positive: the tests check satlint's positions against Skyfield's own satellite positions to within 1 arcsecond; real distortion models (SIP, TPV) are handled.
 - Negative: two astronomy libraries as dependencies.
 - Follow-up: none.
 

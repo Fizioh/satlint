@@ -18,7 +18,7 @@ We will use ZTF as the main reference dataset, and HST ACS images to compare sat
 | Option | Why it was not chosen |
 | --- | --- |
 | HST as the main reference | observer in orbit: the prediction does not apply as for a ground site |
-| DECam as the main reference | fewer, larger images; kept as a second ground-based dataset |
+| DECam as the main reference | kept as a second ground-based dataset, to check that results hold for another instrument |
 
 ## Consequences
 

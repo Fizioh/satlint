@@ -22,7 +22,7 @@ We will propagate with SGP4 (the `sgp4` package, vectorised over all objects), b
 
 ## Consequences
 
-- Positive: tens of thousands of objects propagated in well under a second.
+- Positive: fast enough to check every catalogued object against every image.
 - Negative: accuracy is bounded by the elements themselves, mostly along the track.
 - Follow-up: measure how fast elements drift with age (`satlint-consistency`).
 

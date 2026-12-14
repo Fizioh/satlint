@@ -11,13 +11,13 @@ satlint should be easy to reuse in observatory pipelines and other tools, includ
 
 ## Decision
 
-We will license the code under MIT, because it is the simplest permissive licence and the most widely accepted in the scientific Python ecosystem. Data sources keep their own licences (DATA_LICENSES.md).
+We will license the code under MIT, because it is the simplest permissive licence, it matches the BSD and MIT licences of satlint's dependencies, and nothing in satlint calls for the patent clause of Apache 2.0. Data sources keep their own licences (DATA_LICENSES.md).
 
 ## Alternatives considered
 
 | Option | Why it was not chosen |
 | --- | --- |
-| Apache 2.0 (as Marsad) | longer; its patent clause adds little for this project |
+| Apache 2.0 (as Marsad) | its patent clause is not needed here; satlint and Marsad differ on this on purpose |
 | GPL | would keep some pipelines from adopting it |
 
 ## Consequences
