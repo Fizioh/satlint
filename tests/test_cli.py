@@ -199,6 +199,7 @@ def test_lint_unknown_detector_is_an_input_error(image_on_satellite, elements_fi
 
 def test_lint_finds_a_faint_trail_along_its_prediction(image_on_satellite, elements_file, capsys):
     pytest.importorskip("skimage")
+    import numpy as np
     from astropy.io import fits
 
     _with_streak_on_the_prediction(image_on_satellite, elements_file, shift_px=6.0)
@@ -206,7 +207,7 @@ def test_lint_finds_a_faint_trail_along_its_prediction(image_on_satellite, eleme
         # Bring the trail down to 1.2 sigma per pixel: invisible to the Hough detector.
         noise = hdul[0].data - 1000.0
         hdul[0].data = (1000.0 + noise * 0.2).astype("float32")  # 60 * 0.2 = 12 over 10 noise
-        rng = __import__("numpy").random.default_rng(9)
+        rng = np.random.default_rng(9)
         hdul[0].data += rng.normal(0.0, 9.8, hdul[0].data.shape).astype("float32")
     args = ["lint", str(image_on_satellite), "--elements", str(elements_file), "--json"]
     assert main([*args, "--no-guided"]) == 0
