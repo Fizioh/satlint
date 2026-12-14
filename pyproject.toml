@@ -68,6 +68,7 @@ dev = [
 satlint = "satlint.cli:main"
 satlint-consistency = "satlint.consistency:main"
 satlint-mcp = "satlint.server:main"
+satlint-bench = "satlint.bench:main"
 
 [project.urls]
 Homepage = "https://github.com/Fizioh/satlint"

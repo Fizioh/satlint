@@ -214,6 +214,17 @@ Every figure satlint publishes comes from a report in `docs/validation/`, with a
 committed before the measurement and a single command to reproduce it. A disappointing
 result is published as is. No report yet.
 
+Detection is measured by injection and recovery: `satlint-bench` adds synthetic trails of
+known brightness to an image (a real archive image, or noise), runs the detectors, and
+reports for each brightness the share of trails recovered, with a 95% interval, and the
+false positives per trial. The protocol is
+[docs/validation/injection-recovery-protocol.md](docs/validation/injection-recovery-protocol.md);
+it is a draft, and no figure is published before it is fixed.
+
+```bash
+satlint-bench --detectors hough,mrt --peaks 0.5,1,2,4,8 --trials 200 --output rows.csv
+```
+
 The uncertainty corridor will rest on how fast orbital elements lose accuracy with age. The
 `satlint-consistency` command measures it with the usual method: propagate older elements to
 the epoch of newer ones and compare, split into in-track, cross-track and radial errors.
