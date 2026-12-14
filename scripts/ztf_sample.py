@@ -86,6 +86,12 @@ def main(argv=None) -> int:
                 with _open(url) as response, fits_path.open("wb") as fh:
                     fh.write(response.read())
                 entry["download_s"] = round(time.time() - t0, 1)
+                from astropy.io import fits
+
+                # The header is kept (small, no pixels) to check how satlint reads it.
+                (args.out / f"{name}.header.txt").write_text(
+                    fits.getheader(fits_path).tostring(sep="\n")
+                )
                 t0 = time.time()
                 run = subprocess.run(
                     [
