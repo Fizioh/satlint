@@ -77,6 +77,17 @@ def image_url(row: dict) -> str:
     return f"{DATA}/{ffd[:4]}/{ffd[4:8]}/{ffd[8:]}/{name}"
 
 
+def _retry(call, tries: int = 3, wait_s: float = 30.0):
+    """``call()``, tried again after a network error (IRSA sometimes times out)."""
+    for attempt in range(tries):
+        try:
+            return call()
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait_s)
+
+
 def _open(url: str):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     return urllib.request.urlopen(request, timeout=300)
@@ -93,7 +104,8 @@ def main(argv=None) -> int:
     summary = []
     for ra, dec in positions:
         try:
-            rows = search(ra, dec, start, end, hours)[: args.per_position]
+            found = _retry(lambda ra=ra, dec=dec: search(ra, dec, start, end, hours))
+            rows = found[: args.per_position]
         except OSError as exc:
             summary.append({"position": f"{ra},{dec}", "error": f"search: {exc}"})
             continue
@@ -159,7 +171,8 @@ def main(argv=None) -> int:
             print(json.dumps(entry), flush=True)
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(to_markdown(summary))
-    return 0
+    # A run where no image could be checked is a failure, not an empty table.
+    return 0 if any("error" not in e for e in summary) else 1
 
 
 def to_markdown(summary: list[dict]) -> str:

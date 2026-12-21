@@ -41,3 +41,17 @@ def test_the_twilight_sample_restricts_the_hours(monkeypatch):
     assert "between 0.555 and 0.604" in where and "infobits=0" in where
     ztf_sample.search(10.0, 40.0)
     assert "between" not in urllib.parse.parse_qs(urllib.parse.urlparse(urls[1]).query)["WHERE"][0]
+
+
+def test_a_search_that_times_out_is_retried(monkeypatch):
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError("timed out")
+        return ["row"]
+
+    monkeypatch.setattr(ztf_sample.time, "sleep", lambda s: None)
+    assert ztf_sample._retry(flaky) == ["row"]
+    assert len(calls) == 3
