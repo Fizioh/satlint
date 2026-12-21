@@ -298,7 +298,7 @@ Hugging Face, MCP server.
 | [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | used by `satlint.sources`, cached locally |
 | [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | used by `satlint.sources`, cached locally |
 | [Space-Track.org](https://www.space-track.org) | last fallback for current orbital elements (free account, credentials from the environment only) | used by `satlint.sources`, cached locally |
-| [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | planned |
+| [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | `scripts/ztf_sample.py` runs satlint on a small sample (`night` or `twilight`, chosen by position and time only) in the Archive sample workflow; reference trails planned |
 | [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | planned |
 | [DECam](https://astroarchive.noirlab.edu) (NOIRLab) | deep ground-based images | planned |
 

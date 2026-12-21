@@ -21,3 +21,23 @@ def test_image_url_follows_the_irsa_layout():
         "https://irsa.ipac.caltech.edu/ibe/data/ztf/products/sci/2025/0104/165382/"
         "ztf_20250104165382_000695_zr_c11_o_q3_sciimg.fits"
     )
+
+
+def test_the_twilight_sample_restricts_the_hours(monkeypatch):
+    import io
+    import urllib.parse
+
+    urls = []
+
+    def fake_open(url):
+        urls.append(url)
+        return io.BytesIO(b"obsjd,obsdate\n2460680.1,x\n2460679.6,y\n")
+
+    monkeypatch.setattr(ztf_sample, "_open", fake_open)
+    _, start, end, hours = ztf_sample.SAMPLES["twilight"]
+    rows = ztf_sample.search(345.0, 20.0, start, end, hours)
+    assert [r["obsdate"] for r in rows] == ["y", "x"]  # sorted by time
+    where = urllib.parse.parse_qs(urllib.parse.urlparse(urls[0]).query)["WHERE"][0]
+    assert "between 0.555 and 0.604" in where and "infobits=0" in where
+    ztf_sample.search(10.0, 40.0)
+    assert "between" not in urllib.parse.parse_qs(urllib.parse.urlparse(urls[1]).query)["WHERE"][0]
