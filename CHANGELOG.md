@@ -11,4 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Project scaffolding and community documentation.
 
+### Fixed
+
+- Downloads of orbital elements are retried once after a 502, 503 or 504 answer, as after a
+  timeout: SatChecker returns these during short outages.
+
 [Unreleased]: https://github.com/Fizioh/satlint/commits/main
