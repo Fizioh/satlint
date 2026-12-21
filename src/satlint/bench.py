@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from satlint.detect import Streak, background, detector
+from satlint.detect import Streak, background, bad_pixels, drop_artifacts, find
 from satlint.guided import along_tracks
 
 WIDTH_SIGMA_PX = 1.2  # Gaussian cross-section of the injected trails (sigma, pixels)
@@ -141,17 +141,18 @@ def run(
     peaks: Sequence[float],
     trials: int,
     seed: int = 0,
+    saturation: float | None = None,
 ) -> list[dict]:
-    """One row per trial and detector."""
+    """One row per trial and detector, each run the way ``satlint lint`` runs it
+    (:func:`satlint.detect.find`, with the image's saturation level)."""
     if trials < 1 or not peaks:
         raise ValueError("at least one trial and one brightness are needed")
     rng = np.random.default_rng(seed)
     image = np.asarray(image, dtype=float)
     _, std = background(image)
     names = [*detectors, "matched-filter"]
-    before = {
-        name: (detector(name)(image) if name != "matched-filter" else []) for name in detectors
-    }
+    bad = bad_pixels(image, saturation)
+    before = {name: find(name, image, saturation) for name in detectors}
     rows = []
     for peak in peaks:
         for k in range(trials):
@@ -160,9 +161,9 @@ def run(
             guided_rng = np.random.default_rng([seed, int(peak * 1000), k])
             for name in names:
                 found = (
-                    _guided(data, trail, guided_rng)
+                    drop_artifacts(_guided(data, trail, guided_rng), bad)
                     if name == "matched-filter"
-                    else (detector(name)(data))
+                    else find(name, data, saturation)
                 )
                 tol = tolerance_px(name, image.shape)
                 hit = any(recovers(s, trail, tol) for s in found)
@@ -273,12 +274,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
                 image = np.asarray(hdul[index].data, dtype=float)
+                saturation = hdul[index].header.get("SATURATE")
         else:
             ny, nx = (int(v) for v in args.size.split(","))
             image = np.random.default_rng(args.seed).normal(0.0, 1.0, (ny, nx))
+            saturation = None
         peaks = [float(v) for v in args.peaks.split(",")]
         names = [v.strip() for v in args.detectors.split(",") if v.strip()]
-        rows = run(image, detectors=names, peaks=peaks, trials=args.trials, seed=args.seed)
+        rows = run(
+            image,
+            detectors=names,
+            peaks=peaks,
+            trials=args.trials,
+            seed=args.seed,
+            saturation=float(saturation) if saturation is not None else None,
+        )
     except (OSError, ValueError, StopIteration, RuntimeError) as exc:
         print(f"satlint-bench: {exc}", file=sys.stderr)
         return 2

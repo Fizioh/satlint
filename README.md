@@ -157,8 +157,17 @@ The Hough detector removes a smooth background (medians of 32-pixel blocks), kee
 2 sigma above it, measures each candidate against the level just beside it (so that
 nebulae and galaxies are not taken for streaks), joins the collinear pieces it
 finds, follows each line to where its signal starts and stops, and rejects rows of stars by
-asking for a continuous signal along the streak. It misses faint streaks: finding them
-along the predicted tracks is the job of the matched filter of `satlint lint`.
+asking for a continuous signal along the streak, also once pieces are joined. It misses
+faint streaks: finding them along the predicted tracks is the job of the matched filter of
+`satlint lint`.
+
+`satlint lint` and `satlint-bench` then drop, for every detector and for the matched
+filter, the streaks that run along the detector rows or columns (within 2°) and pass within
+5 pixels of a pixel that is not sky: a non-finite one or, when the header gives the
+saturation level (`SATURATE`), a saturated one. Bleed trails, diffraction spikes aligned
+with the detector, the row and column artifacts of saturated stars and bad columns look like
+that. A satellite trail is lost this way only if it is that close to a row or a column and
+also crosses a saturated star or a bad column. From Python, `satlint.detect.find("hough", data, saturation)` does the same.
 
 The `mrt` detector runs findsat_mrt with its own checks (signal-to-noise ratio, width,
 persistence along the trail). The transform grows fast with the image size, so an image
@@ -261,6 +270,8 @@ validation report uses them.
 
 - Faint streaks with no prediction are missed: the Hough detector needs a streak a few sigma
   above the noise, and the matched filter only searches along predicted tracks.
+- Crowded fields and bright nebulae still give false streaks: short chains of stars or
+  galaxies, filaments, the halos of the brightest stars. They are reported as unmatched.
 - No uncertainty corridor yet: a track is the nominal position from the elements.
 - No space-based observatories (HST) yet.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
