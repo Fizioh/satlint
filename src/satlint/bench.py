@@ -147,7 +147,6 @@ def run(
     (:func:`satlint.detect.find`, with the image's saturation level)."""
     if trials < 1 or not peaks:
         raise ValueError("at least one trial and one brightness are needed")
-    rng = np.random.default_rng(seed)
     image = np.asarray(image, dtype=float)
     _, std = background(image)
     names = [*detectors, "matched-filter"]
@@ -155,10 +154,13 @@ def run(
     before = {name: find(name, image, saturation) for name in detectors}
     rows = []
     for peak in peaks:
+        # One generator per brightness: running one brightness alone (in a job of its own,
+        # say) gives the same rows as running it among others.
+        rng = np.random.default_rng([seed, int(round(peak * 1000))])
         for k in range(trials):
             trail = random_trail(rng, image.shape, peak)
             data = inject(image, trail, std)
-            guided_rng = np.random.default_rng([seed, int(peak * 1000), k])
+            guided_rng = np.random.default_rng([seed, int(round(peak * 1000)), k])
             for name in names:
                 found = (
                     drop_artifacts(_guided(data, trail, guided_rng), bad)
@@ -193,6 +195,22 @@ def _same(a: Streak, b: Streak) -> bool:
     return math.dist((a.x0, a.y0), (b.x0, b.y0)) + math.dist((a.x1, a.y1), (b.x1, b.y1)) < 20 or (
         math.dist((a.x0, a.y0), (b.x1, b.y1)) + math.dist((a.x1, a.y1), (b.x0, b.y0)) < 20
     )
+
+
+def read_rows(path: Path) -> list[dict]:
+    """The rows of a CSV written with ``--output``, with their numbers parsed."""
+    with Path(path).open(newline="") as fh:
+        return [
+            {
+                **r,
+                "peak_sigma": float(r["peak_sigma"]),
+                "trial": int(r["trial"]),
+                "recovered": int(r["recovered"]),
+                "partial": int(r["partial"]),
+                "false_positives": int(r["false_positives"]),
+            }
+            for r in csv.DictReader(fh)
+        ]
 
 
 def summary(rows: Sequence[dict]) -> list[dict]:
@@ -260,7 +278,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--size", default="512,512", help="noise image size ROWS,COLS")
     parser.add_argument("--output", type=Path, help="also write one row per trial (CSV)")
+    parser.add_argument(
+        "--summarize",
+        type=Path,
+        nargs="+",
+        metavar="CSV",
+        help="print the table for rows already written with --output (several runs can be "
+        "given, one per brightness say) instead of running trials",
+    )
     args = parser.parse_args(argv)
+    if args.summarize:
+        try:
+            rows = [r for path in args.summarize for r in read_rows(path)]
+        except (OSError, KeyError, ValueError) as exc:
+            print(f"satlint-bench: {exc}", file=sys.stderr)
+            return 2
+        print(to_markdown(summary(rows)))
+        return 0
     try:
         if args.image:
             from astropy.io import fits

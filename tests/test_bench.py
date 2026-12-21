@@ -55,3 +55,22 @@ def test_mrt_tolerance_grows_with_the_reduction():
 
     assert tolerance_px("hough", (2048, 2048)) == MAX_OFFSET_PX
     assert tolerance_px("mrt", (2048, 2048)) == 8.0
+
+
+def test_one_brightness_alone_gives_the_same_rows_as_among_others():
+    noise = np.random.default_rng(0).normal(0.0, 1.0, (200, 300))
+    both = run(noise, detectors=["hough"], peaks=[2.0, 8.0], trials=2, seed=3)
+    alone = run(noise, detectors=["hough"], peaks=[8.0], trials=2, seed=3)
+    assert [r for r in both if r["peak_sigma"] == 8.0] == alone
+
+
+def test_summarize_combines_runs(tmp_path, capsys):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    base = ["--size", "150,200", "--trials", "2"]
+    assert main([*base, "--peaks", "6", "--output", str(a)]) == 0
+    assert main([*base, "--peaks", "8", "--output", str(b)]) == 0
+    capsys.readouterr()
+    assert main(["--summarize", str(a), str(b)]) == 0
+    out = capsys.readouterr().out
+    assert "| hough | 6 | 2 |" in out and "| hough | 8 | 2 |" in out
+    assert main(["--summarize", str(tmp_path / "missing.csv")]) == 2
