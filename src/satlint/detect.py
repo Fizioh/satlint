@@ -68,6 +68,76 @@ def detector(name: str) -> Detector:
     raise DetectorError(f"unknown detector {name!r}; available: {', '.join(available())}")
 
 
+def find(name: str, data: np.ndarray, saturation: float | None = None) -> list[Streak]:
+    """The streaks detector ``name`` finds in ``data``, the way ``satlint lint`` runs it:
+    without those along the detector rows or columns that touch a bad pixel
+    (:func:`bad_pixels`, :func:`drop_artifacts`).
+
+    Hiding the bad pixels from the detector instead (as NaN) was tried on four ZTF images
+    and gave more false streaks: the edges of the holes stand out in bright nebulae.
+    """
+    data = np.asarray(data, dtype=float)
+    return drop_artifacts(detector(name)(data), bad_pixels(data, saturation))
+
+
+def bad_pixels(data: np.ndarray, saturation: float | None = None, grow_px: int = 2) -> np.ndarray:
+    """Pixels that are not sky: the non-finite ones and, when the saturation level is known
+    (the ``SATURATE`` header keyword), those at or above it, plus every pixel within
+    ``grow_px`` of them, where the edges of bleed trails and saturated stars still stand out.
+    """
+    data = np.asarray(data)
+    bad = ~np.isfinite(data)
+    if saturation is not None and np.isfinite(saturation):
+        with np.errstate(invalid="ignore"):
+            bad |= data >= saturation
+    return _grow(bad, grow_px)
+
+
+def drop_artifacts(
+    streaks: list[Streak], bad: np.ndarray, angle_tol_deg: float = 2.0, near_px: int = 3
+) -> list[Streak]:
+    """``streaks`` without those that run along the detector rows or columns (within
+    ``angle_tol_deg``) and pass within ``near_px`` of a bad pixel.
+
+    Bleed trails, the diffraction spikes of telescopes whose spider is aligned with the
+    detector, the row and column artifacts that start at saturated stars and bad columns
+    all look like that. A satellite trail is lost only if it is within ``angle_tol_deg``
+    of a row or a column and also crosses a saturated star or a bad column.
+    """
+    if not np.any(bad):
+        return list(streaks)
+    near = _grow(bad, near_px)
+    h, w = near.shape
+    kept = []
+    for s in streaks:
+        a = s.angle_deg
+        along_axis = min(a, abs(a - 90.0), 180.0 - a) <= angle_tol_deg
+        if along_axis:
+            n = max(int(s.length_px), 1) + 1
+            cols = np.clip(np.rint(np.linspace(s.x0, s.x1, n)).astype(int), 0, w - 1)
+            rows = np.clip(np.rint(np.linspace(s.y0, s.y1, n)).astype(int), 0, h - 1)
+            if near[rows, cols].any():
+                continue
+        kept.append(s)
+    return kept
+
+
+def _grow(mask: np.ndarray, px: int) -> np.ndarray:
+    """``mask`` with every pixel within ``px`` (in x and in y) of a set pixel also set."""
+    if px <= 0 or not mask.any():
+        return mask.copy()
+    out = mask.copy()
+    for _ in range(px):  # one pixel at a time: a 3x3 maximum, done with shifted slices
+        grown = out.copy()
+        grown[1:, :] |= out[:-1, :]
+        grown[:-1, :] |= out[1:, :]
+        out = grown.copy()
+        grown[:, 1:] |= out[:, :-1]
+        grown[:, :-1] |= out[:, 1:]
+        out = grown
+    return out
+
+
 def background(data: np.ndarray) -> tuple[float, float]:
     """Sigma-clipped median and standard deviation of the finite pixels."""
     finite = data[np.isfinite(data)]
@@ -148,8 +218,12 @@ def hough(
         r for c in joined if (r := _refine_ends(clean, std, c)) is not None and r.length_px > 0
     ]
     for c in _join_along(sorted(refined, key=lambda c: -c.length_px)):
+        # Joining can bridge two separate pieces (spikes of two stars on one line, say):
+        # the whole must still be continuous.
+        if c.length_px < min_length_px or not _continuous(clean, std, c):
+            continue
         snr = _snr(clean, std, c.x0, c.y0, c.x1, c.y1)
-        if c.length_px >= min_length_px and snr >= min_snr:
+        if snr >= min_snr:
             streaks.append(Streak(c.x0, c.y0, c.x1, c.y1, snr, "hough"))
     return sorted(streaks, key=lambda s: -s.snr)
 
@@ -228,6 +302,21 @@ def _refine_ends(
     if np.median(band[lo : hi + 1] / 3.0) < min_median_sigma * std / math.sqrt(3):
         return None
     return Streak(float(xs[lo]), float(ys[lo]), float(xs[hi]), float(ys[hi]), s.snr, s.detector)
+
+
+def _continuous(clean: np.ndarray, std: float, s: Streak, min_median_sigma: float = 1.5) -> bool:
+    """Whether the signal is continuous along ``s``: the median of the 3-pixel band along it
+    stands above the noise, as :func:`_refine_ends` requires (stars in a row do not pass)."""
+    h, w = clean.shape
+    n = max(int(s.length_px), 1) + 1
+    xs, ys = np.linspace(s.x0, s.x1, n), np.linspace(s.y0, s.y1, n)
+    ux, uy = (s.x1 - s.x0) / max(s.length_px, 1e-9), (s.y1 - s.y0) / max(s.length_px, 1e-9)
+    band = np.zeros(n)
+    for k in (-1, 0, 1):
+        cols = np.clip(np.rint(xs - k * uy).astype(int), 0, w - 1)
+        rows = np.clip(np.rint(ys + k * ux).astype(int), 0, h - 1)
+        band += np.minimum(clean[rows, cols], 5.0 * std)
+    return bool(np.median(band / 3.0) >= min_median_sigma * std / math.sqrt(3))
 
 
 def _lies_along(s: Streak, k: Streak, offset_px: float) -> bool:

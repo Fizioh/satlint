@@ -109,3 +109,69 @@ def test_a_point_does_not_break_the_joining():
     # A point near a line may be joined into it; what matters is that nothing divides by 0.
     assert _join_along([line, point])[0].length_px == 100
     assert len(_join_along([point, line])) == 2
+
+
+def add_star(image, x, y, peak, sigma=1.5):
+    rows, cols = np.indices(image.shape)
+    image += peak * np.exp(-0.5 * ((cols - x) ** 2 + (rows - y) ** 2) / sigma**2)
+    return image
+
+
+def test_bad_pixels_are_non_finite_or_saturated_and_their_neighbours():
+    from satlint.detect import bad_pixels
+
+    data = np.zeros((20, 20))
+    data[5, 5] = np.nan
+    data[15, 15] = 100.0
+    bad = bad_pixels(data, saturation=100.0, grow_px=2)
+    assert bad[5, 5] and bad[7, 7] and bad[3, 3] and not bad[5, 8]
+    assert bad[15, 15] and bad[17, 13] and not bad[15, 18]
+    # Without a saturation level, only the non-finite pixel (and its neighbours) is bad.
+    assert not bad_pixels(data)[15, 15]
+
+
+def test_streaks_along_rows_or_columns_that_touch_bad_pixels_are_dropped():
+    from satlint.detect import drop_artifacts
+
+    bad = np.zeros((200, 200), dtype=bool)
+    bad[50:150, 100] = True  # a bleed column
+    column = Streak(100.5, 10, 101.0, 190, 20.0, "hough")  # along it
+    row = Streak(10, 100, 190, 100.5, 20.0, "hough")  # across it, along a row
+    tilted = Streak(10, 40, 190, 160, 20.0, "hough")  # a trail crossing it at an angle
+    far_row = Streak(10, 20, 190, 20, 20.0, "hough")  # along a row, away from it
+    assert drop_artifacts([column, row, tilted, far_row], bad) == [tilted, far_row]
+
+
+def test_a_saturated_star_with_a_bleed_trail_is_not_a_streak():
+    from satlint.detect import find
+
+    image = noisy_image()
+    add_star(image, 300, 200, peak=3000.0, sigma=3.0)
+    image[120:280, 299:302] = 5000.0  # the bleed trail along the column
+    image = np.minimum(image, 5000.0)
+    assert hough(image)  # seen without the saturation level...
+    assert find("hough", image, saturation=5000.0) == []  # ...not with it
+
+
+def test_a_trail_crossing_a_saturated_star_is_still_found():
+    from satlint.detect import find
+
+    image = add_streak(noisy_image(), 40, 60, 560, 330, peak=60.0)
+    add_star(image, 300, 195, peak=8000.0, sigma=2.0)
+    image = np.minimum(image, 5000.0)
+    streaks = find("hough", image, saturation=5000.0)
+    assert len(streaks) >= 1
+    assert max(s.length_px for s in streaks) > 200
+
+
+def test_stars_in_a_row_are_not_continuous_but_a_trail_is():
+    from satlint.detect import _continuous, subtract_local_background
+
+    stars = noisy_image(shape=(400, 800))
+    for x in range(100, 701, 60):
+        add_star(stars, x, 200, peak=400.0)
+    trail = add_streak(noisy_image(shape=(400, 800)), 100, 200, 700, 200.5, peak=20.0)
+    line = Streak(100, 200, 700, 200.5, 0.0, "hough")
+    for image, expected in ((stars, False), (trail, True)):
+        clean, std = subtract_local_background(image)
+        assert _continuous(clean, std, line) is expected
