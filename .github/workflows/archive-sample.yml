@@ -12,6 +12,11 @@ on:
       per_position:
         description: Images per sky position
         default: "1"
+      sample:
+        description: Sample (night or twilight)
+        default: night
+        type: choice
+        options: [night, twilight]
   pull_request:
     paths:
       - .github/workflows/archive-sample.yml
@@ -23,6 +28,11 @@ permissions:
 jobs:
   ztf:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # On pull requests both samples run; by hand, the one picked.
+        sample: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.sample) || '["night", "twilight"]') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -33,10 +43,10 @@ jobs:
           uv pip install -e ".[dev]"
       - name: Run satlint on ZTF images
         run: |
-          .venv/bin/python scripts/ztf_sample.py --out results \
+          .venv/bin/python scripts/ztf_sample.py --out results --sample "${{ matrix.sample }}" \
             --per-position "${{ inputs.per_position || '1' }}" | tee run.log
           {
-            echo "## satlint on real ZTF images (smoke test, not a validation)"
+            echo "## satlint on real ZTF images, ${{ matrix.sample }} sample (smoke test, not a validation)"
             sed -n '/^| Image/,$p' run.log
           } >> "$GITHUB_STEP_SUMMARY"
         env:
@@ -44,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ztf-sample-results
+          name: ztf-${{ matrix.sample }}-results
           path: results/
           retention-days: 14
