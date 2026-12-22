@@ -5,9 +5,13 @@ in the given date range, keeps the first ones (sorted by observation time, quali
 clear), downloads each image, runs ``satlint lint`` on it with a PNG overlay and a streak
 catalogue, then deletes the image. Only satlint's outputs are kept, under ``--out``.
 
-The sample is chosen by position and date only, never by looking at the images.
+The sample is chosen by position and date only, never by looking at the images. Two samples:
+``night`` (the default, any time of night) and ``twilight`` (taken within about an hour of
+the end or the start of astronomical twilight at Palomar, when satellites in low orbits
+are still sunlit: the sample on which predicted trails can be compared with detected ones).
 
     python scripts/ztf_sample.py --out results --per-position 1
+    python scripts/ztf_sample.py --sample twilight --out results --per-position 3
 """
 
 from __future__ import annotations
@@ -38,11 +42,26 @@ POSITIONS = [
 ]
 JD_START = 2460676.5  # 2025-01-01
 JD_END = 2460690.5  # 2025-01-15
+# Low in the west after dusk and in the east before dawn, in January 2025.
+TWILIGHT_POSITIONS = [(330.0, 10.0), (345.0, 20.0), (0.0, 30.0), (200.0, 10.0)]
+TWILIGHT_JD_END = 2460706.5  # 2025-01-31
+# Fraction of the Julian day (which starts at 12:00 UTC): 01:19-02:30 and 13:05-14:24 UTC.
+TWILIGHT_HOURS = (
+    "((obsjd-floor(obsjd)) between 0.555 and 0.604 OR (obsjd-floor(obsjd)) between 0.045 and 0.10)"
+)
+SAMPLES = {
+    "night": (POSITIONS, JD_START, JD_END, None),
+    "twilight": (TWILIGHT_POSITIONS, JD_START, TWILIGHT_JD_END, TWILIGHT_HOURS),
+}
 # The observatory and the shutter time are read from the image header.
 
 
-def search(ra: float, dec: float) -> list[dict]:
-    where = f"obsjd>{JD_START} AND obsjd<{JD_END} AND infobits=0"
+def search(
+    ra: float, dec: float, start: float = JD_START, end: float = JD_END, hours: str | None = None
+) -> list[dict]:
+    where = f"obsjd>{start} AND obsjd<{end} AND infobits=0"
+    if hours:
+        where += f" AND {hours}"
     query = urllib.parse.urlencode({"POS": f"{ra},{dec}", "ct": "csv", "WHERE": where})
     with _open(f"{SEARCH}?{query}") as response:
         rows = list(csv.DictReader(io.TextIOWrapper(response, encoding="utf-8")))
@@ -58,6 +77,17 @@ def image_url(row: dict) -> str:
     return f"{DATA}/{ffd[:4]}/{ffd[4:8]}/{ffd[8:]}/{name}"
 
 
+def _retry(call, tries: int = 3, wait_s: float = 30.0):
+    """``call()``, tried again after a network error (IRSA sometimes times out)."""
+    for attempt in range(tries):
+        try:
+            return call()
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait_s)
+
+
 def _open(url: str):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     return urllib.request.urlopen(request, timeout=300)
@@ -67,12 +97,15 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("results"))
     parser.add_argument("--per-position", type=int, default=1)
+    parser.add_argument("--sample", choices=sorted(SAMPLES), default="night")
     args = parser.parse_args(argv)
+    positions, start, end, hours = SAMPLES[args.sample]
     args.out.mkdir(parents=True, exist_ok=True)
     summary = []
-    for ra, dec in POSITIONS:
+    for ra, dec in positions:
         try:
-            rows = search(ra, dec)[: args.per_position]
+            found = _retry(lambda ra=ra, dec=dec: search(ra, dec, start, end, hours))
+            rows = found[: args.per_position]
         except OSError as exc:
             summary.append({"position": f"{ra},{dec}", "error": f"search: {exc}"})
             continue
@@ -138,7 +171,8 @@ def main(argv=None) -> int:
             print(json.dumps(entry), flush=True)
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(to_markdown(summary))
-    return 0
+    # A run where no image could be checked is a failure, not an empty table.
+    return 0 if any("error" not in e for e in summary) else 1
 
 
 def to_markdown(summary: list[dict]) -> str:
