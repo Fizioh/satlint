@@ -189,3 +189,24 @@ def test_lint_finds_a_faint_trail_along_its_prediction(image_on_satellite, eleme
     assert s["status"] == "matched"
     assert s["detector"] == "matched-filter"
     assert s["norad_id"] == 70001
+
+
+def test_lint_ignores_a_bleed_trail_when_the_header_gives_the_saturation(
+    image_on_satellite, elements_file, capsys
+):
+    pytest.importorskip("skimage")
+    from astropy.io import fits
+
+    from .test_detect import add_star, noisy_image
+
+    with fits.open(image_on_satellite, mode="update") as hdul:
+        image = add_star(noisy_image(hdul[0].data.shape), 700, 300, peak=3000.0, sigma=3.0)
+        image[150:450, 699:702] = 5000.0  # a saturated star's bleed trail
+        hdul[0].data = image.clip(None, 5000.0).astype("float32")
+    args = ["lint", str(image_on_satellite), "--elements", str(elements_file), "--json"]
+    assert main([*args, "--no-guided"]) == 0
+    assert json.loads(capsys.readouterr().out)["streaks"]  # without SATURATE: a false streak
+    with fits.open(image_on_satellite, mode="update") as hdul:
+        hdul[0].header["SATURATE"] = 5000.0
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["streaks"] == []

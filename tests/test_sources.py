@@ -244,6 +244,11 @@ def test_spacetrack_refused_login_is_explained_without_the_password(tmp_path, mo
     assert "not-a-real-password" not in str(info.value)
 
 
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch):
+    monkeypatch.setattr("satlint.sources.RETRY_WAIT_SECONDS", 0.0)
+
+
 def test_a_timeout_is_retried_once(tmp_path):
     calls = []
 
@@ -256,3 +261,30 @@ def test_a_timeout_is_retried_once(tmp_path):
     sets = elements_for(OLD, client=Fake(handler).client(), now=NOW, cache_dir=tmp_path)
     assert len(calls) == 2
     assert [es.norad_id for es in sets] == [70001]
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_a_gateway_error_is_retried_once(tmp_path, status):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(status, text="Bad Gateway")
+        return httpx.Response(200, text=satchecker_text([synthetic_elements(70001)]))
+
+    sets = elements_for(OLD, client=Fake(handler).client(), now=NOW, cache_dir=tmp_path)
+    assert len(calls) == 2
+    assert [es.norad_id for es in sets] == [70001]
+
+
+def test_a_lasting_gateway_error_is_reported(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(502, text="Bad Gateway")
+
+    with pytest.raises(SourceError, match="502"):
+        elements_for(OLD, client=Fake(handler).client(), now=NOW, cache_dir=tmp_path)
+    assert len(calls) == 2

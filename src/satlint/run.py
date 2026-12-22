@@ -46,16 +46,28 @@ def lint_image(
     exposure, tracks, *, detector: str = "hough", match_px: float = 20.0, guided: bool = True
 ):
     """The image data, the streaks found and their matches with the predicted tracks."""
+    import numpy as np
     from astropy.io import fits
 
-    from satlint.detect import detector as get_detector
+    from satlint.detect import bad_pixels, drop_artifacts, find
     from satlint.match import match
 
-    data = fits.getdata(exposure.path, ext=exposure.hdu)
-    streaks = get_detector(detector)(data)
+    with fits.open(exposure.path) as hdul:
+        hdu = hdul[exposure.hdu]
+        data = np.array(hdu.data)
+        saturation = _number(hdu.header.get("SATURATE"))
+    streaks = find(detector, data, saturation)
     if guided:
-        streaks = with_guided(data, tracks, streaks, match_px)
+        bad = bad_pixels(data, saturation)
+        streaks = drop_artifacts(with_guided(data, tracks, streaks, match_px), bad)
     return data, streaks, match(tracks, streaks, max_offset_px=match_px)
+
+
+def _number(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def with_guided(data, tracks, streaks, max_offset_px):
