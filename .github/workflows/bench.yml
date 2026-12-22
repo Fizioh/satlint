@@ -1,0 +1,109 @@
+name: Bench
+
+# Runs the injection-recovery bench of docs/validation/injection-recovery-protocol.md: one
+# job per image and brightness, then one table per image. The images are downloaded for the
+# run and never kept; the per-trial CSVs and the tables are kept as a workflow artifact.
+# Runs by hand. On pull requests that change it, it runs a short check (2 trials, one
+# brightness, two images) to make sure the workflow works; those figures mean nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: Trials per brightness and image (the protocol asks for 200)
+        default: "200"
+  pull_request:
+    paths:
+      - .github/workflows/bench.yml
+
+permissions:
+  contents: read
+
+env:
+  FULL: ${{ github.event_name == 'workflow_dispatch' }}
+
+jobs:
+  trials:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        # The images of the report in docs/validation/reports/, in its order.
+        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "ztf_20250405255174_000468_zr_c03_o_q2", "ztf_20250516238519_000671_zg_c03_o_q4", "ztf_20250406360289_000533_zg_c08_o_q3", "ztf_20250501439988_000545_zr_c05_o_q4"]' || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3"]') }}
+        peak: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["0.5", "1", "2", "4", "8"]' || '["4"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv --python 3.13
+          uv pip install -e ".[hough,mrt]"
+      - name: Download the image
+        if: matrix.image != 'noise'
+        run: |
+          name="${{ matrix.image }}"
+          ffd="${name:4:14}"
+          url="https://irsa.ipac.caltech.edu/ibe/data/ztf/products/sci/${ffd:0:4}/${ffd:4:4}/${ffd:8}/${name}_sciimg.fits"
+          curl -fsS --retry 3 --retry-delay 20 --max-time 600 -o image.fits "$url"
+      - name: Run the trials
+        run: |
+          trials="${{ inputs.trials || '2' }}"
+          args=(--detectors hough,mrt --peaks "${{ matrix.peak }}" --trials "$trials" --seed 0)
+          if [ "${{ matrix.image }}" = noise ]; then
+            args+=(--size 2048,2048)
+          else
+            args=(image.fits "${args[@]}")
+          fi
+          mkdir -p rows
+          .venv/bin/satlint-bench "${args[@]}" --output "rows/${{ matrix.image }}_${{ matrix.peak }}.csv"
+          rm -f image.fits
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rows-${{ matrix.image }}-${{ matrix.peak }}
+          path: rows/
+          retention-days: 90
+
+  tables:
+    needs: trials
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv --python 3.13
+          uv pip install -e .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rows-*
+          path: rows
+          merge-multiple: true
+      - name: One table per image
+        run: |
+          {
+            echo "# Injection-recovery bench"
+            echo
+            echo "- Commit: ${{ github.sha }}"
+            echo "- satlint: $(.venv/bin/python -c 'import satlint; print(satlint.__version__)')"
+            echo "- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            if [ "$FULL" != true ]; then
+              echo
+              echo "Workflow check only (2 trials, one brightness): these figures mean nothing."
+            fi
+            for image in $(ls rows | sed 's/_[^_]*\.csv$//' | sort -u); do
+              echo
+              echo "## $image"
+              echo
+              .venv/bin/satlint-bench --summarize rows/"$image"_*.csv
+            done
+          } > tables.md
+          cat tables.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: |
+            tables.md
+            rows/
+          retention-days: 90
