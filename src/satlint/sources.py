@@ -42,6 +42,7 @@ RECENT_DAYS = 3.0  # an exposure this close to now uses current elements
 SATCHECKER_WINDOW_DAYS = 14.0  # SatChecker returns the nearest set within this many days
 CELESTRAK_CACHE_SECONDS = 6 * 3600
 TIMEOUT_SECONDS = 120.0
+RETRY_WAIT_SECONDS = 5.0
 USER_AGENT = f"satlint/{__version__} (+https://github.com/Fizioh/satlint)"
 
 
@@ -192,17 +193,23 @@ def _satchecker(client: httpx.Client, cache: Path, t: Time, now: Time) -> list[E
 
 
 def _get(client: httpx.Client, url: str, source: str, params: dict | None = None) -> httpx.Response:
+    def get() -> httpx.Response:
+        return client.get(
+            url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_SECONDS
+        )
+
     try:
-        # One retry after a timeout or a dropped connection: SatChecker sometimes answers
-        # slowly or closes the connection mid-response.
+        # One retry after a timeout, a dropped connection or a gateway error: SatChecker
+        # sometimes answers slowly, closes the connection mid-response or returns 502.
         try:
-            response = client.get(
-                url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_SECONDS
-            )
+            response = get()
         except httpx.TransportError:
-            response = client.get(
-                url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_SECONDS
-            )
+            time.sleep(RETRY_WAIT_SECONDS)
+            response = get()
+        else:
+            if response.status_code in (502, 503, 504):
+                time.sleep(RETRY_WAIT_SECONDS)
+                response = get()
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         hint = ""
