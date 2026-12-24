@@ -85,6 +85,10 @@ def test_measure_uses_only_the_candidates_kept_by_eye(tmp_path):
     assert "| all | 1 | 4.0 / 4.0 / 4.0 | 1 | 0.0 / 0.0 / 0.0 |" in table
 
 
+def pos(ra, dec, second):
+    return {"ra": ra, "dec": dec, "julian_date": 2460676.5 + second / 86400}
+
+
 def test_compare_counts_objects_inside_the_image_only(tmp_path):
     import json
 
@@ -110,16 +114,18 @@ def test_compare_counts_objects_inside_the_image_only(tmp_path):
         return {
             "data": {
                 "satellites": {
-                    "A (1)": {"norad_id": 1, "positions": [{"ra": 10.0, "dec": 20.0}]},
-                    "C (3)": {"norad_id": 3, "positions": [{"ra": 10.0, "dec": 20.005}]},
-                    "D (4)": {"norad_id": 4, "positions": [{"ra": 10.0, "dec": 20.5}]},  # outside
+                    "A (1)": {"norad_id": 1, "positions": [pos(10.0, 20.0, 0)]},
+                    "C (3)": {"norad_id": 3, "positions": [pos(10.0, 20.005, 0)]},
+                    "D (4)": {"norad_id": 4, "positions": [pos(10.0, 20.5, 0)]},  # outside
+                    # Crosses the image between two samples, one second apart.
+                    "E (5)": {"norad_id": 5, "positions": [pos(10.0, 19.9, 0), pos(10.0, 20.1, 1)]},
                 }
             }
         }
 
     table = prediction_sample.compare([tmp_path], fetch=fetch)
     assert "| both | 1 |" in table and "| satlint only | 1 |" in table
-    assert "| SatChecker only | 1 |" in table and "Share predicted by both: 0.333" in table
+    assert "| SatChecker only | 2 |" in table and "Share predicted by both: 0.250" in table
     assert asked[0]["duration"] == 30.0 and abs(asked[0]["ra"] - 10.0) < 1e-6
 
 
@@ -130,3 +136,30 @@ def test_protocol_1_1_puts_the_gate_on_the_sky():
     report = {"tracks": [track(1, 0, 0, 1000, 0)], "streaks": [s]}
     assert prediction_sample.candidates(report, prediction_sample.gate_px("1.0", 0.263)) == []
     assert len(prediction_sample.candidates(report, prediction_sample.gate_px("1.1", 0.263))) == 1
+
+
+def test_compare_asks_in_windows_and_splits_a_capped_answer(tmp_path):
+    from astropy.wcs import WCS
+
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    w.wcs.crval = [10.0, 20.0]
+    w.wcs.crpix = [50.5, 50.5]
+    w.wcs.cdelt = [-1 / 3600, 1 / 3600]
+    report = {
+        "shape": [100, 100],
+        "site": {"lat_deg": 33.0, "lon_deg": -117.0, "height_m": 1700.0},
+        "exposure": {"start": "2025-01-01T00:00:00.000", "exptime_s": 120.0},
+        "tracks": [],
+    }
+    asked = []
+
+    def fetch(url, params):
+        asked.append(params["duration"])
+        capped = params["duration"] > 30  # pretend long windows hit the cap
+        sats = {} if capped else {"A (1)": {"norad_id": 1, "positions": [pos(10.0, 20.0, 0)]}}
+        return {"data": {"total_position_results": 1000 if capped else 1, "satellites": sats}}
+
+    header = w.to_header().tostring(sep="\n")
+    assert prediction_sample.satchecker_objects(report, header, fetch) == {1}
+    assert asked.count(60.0) == 2 and all(d <= 30.0 for d in asked if d != 60.0)
