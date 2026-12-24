@@ -119,50 +119,7 @@ def main(argv=None) -> int:
                 with _open(url) as response, fits_path.open("wb") as fh:
                     fh.write(response.read())
                 entry["download_s"] = round(time.time() - t0, 1)
-                from astropy.io import fits
-
-                # The header is kept (small, no pixels) to check how satlint reads it.
-                (args.out / f"{name}.header.txt").write_text(
-                    fits.getheader(fits_path).tostring(sep="\n")
-                )
-                t0 = time.time()
-                run = subprocess.run(
-                    [
-                        "satlint",
-                        "lint",
-                        str(fits_path),
-                        "--json",
-                        "--catalog",
-                        str(args.out / f"{name}.vot"),
-                    ],
-                    capture_output=True,
-                    text=True,
-                )
-                entry["lint_s"] = round(time.time() - t0, 1)
-                if run.returncode != 0:
-                    entry["error"] = run.stderr.strip()[-500:]
-                else:
-                    report = json.loads(run.stdout)
-                    (args.out / f"{name}.json").write_text(run.stdout)
-                    streaks = report["streaks"]
-                    entry.update(
-                        objects_checked=report["objects_checked"],
-                        predicted=len(report["tracks"]),
-                        predicted_sunlit=sum(t["sunlit"] for t in report["tracks"]),
-                        detected=len(streaks),
-                        matched=sum(s["status"] == "matched" for s in streaks),
-                        unmatched=sum(s["status"] == "unmatched" for s in streaks),
-                    )
-                    subprocess.run(
-                        [
-                            "satlint",
-                            "predict",
-                            str(fits_path),
-                            "--png",
-                            str(args.out / f"{name}.png"),
-                        ],
-                        capture_output=True,
-                    )
+                entry.update(lint_one(fits_path, name, args.out))
             except OSError as exc:
                 entry["error"] = str(exc)
             finally:
@@ -173,6 +130,53 @@ def main(argv=None) -> int:
     print(to_markdown(summary))
     # A run where no image could be checked is a failure, not an empty table.
     return 0 if any("error" not in e for e in summary) else 1
+
+
+def lint_one(fits_path: Path, name: str, out: Path, hdu: int | None = None) -> dict:
+    """Run ``satlint lint`` (and ``satlint predict --png``) on one downloaded image; the
+    outputs go under ``out``. Returns the summary entry for it."""
+    from astropy.io import fits
+
+    entry: dict = {}
+    extra = ["--hdu", str(hdu)] if hdu is not None else []
+    # The header is kept (small, no pixels) to check how satlint reads it.
+    (out / f"{name}.header.txt").write_text(
+        fits.getheader(fits_path, ext=hdu or 0).tostring(sep="\n")
+    )
+    t0 = time.time()
+    run = subprocess.run(
+        [
+            "satlint",
+            "lint",
+            str(fits_path),
+            *extra,
+            "--json",
+            "--catalog",
+            str(out / f"{name}.vot"),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    entry["lint_s"] = round(time.time() - t0, 1)
+    if run.returncode != 0:
+        entry["error"] = run.stderr.strip()[-500:]
+        return entry
+    report = json.loads(run.stdout)
+    (out / f"{name}.json").write_text(run.stdout)
+    streaks = report["streaks"]
+    entry.update(
+        objects_checked=report["objects_checked"],
+        predicted=len(report["tracks"]),
+        predicted_sunlit=sum(t["sunlit"] for t in report["tracks"]),
+        detected=len(streaks),
+        matched=sum(s["status"] == "matched" for s in streaks),
+        unmatched=sum(s["status"] == "unmatched" for s in streaks),
+    )
+    subprocess.run(
+        ["satlint", "predict", str(fits_path), *extra, "--png", str(out / f"{name}.png")],
+        capture_output=True,
+    )
+    return entry
 
 
 def to_markdown(summary: list[dict]) -> str:
