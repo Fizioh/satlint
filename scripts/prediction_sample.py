@@ -181,13 +181,16 @@ def offsets(report: dict, cand: dict) -> dict:
         abs((x - tx0) * uy - (y - ty0) * ux) for x, y in ((s["x0"], s["y0"]), (s["x1"], s["y1"]))
     )
     along_s = None
-    if not t["enters"] and not t["leaves"]:
+    exposure = report["exposure"]
+    # "enters" and "leaves" are the times the track comes into and out of the image: it
+    # starts and ends inside the image when they are the start and end of the exposure.
+    if t["enters"] == exposure["start"] and t["leaves"] == exposure["end"]:
         # The detected ends, ordered along the track direction, against the predicted ones.
         ends = sorted(
             ((x - tx0) * ux + (y - ty0) * uy) for x, y in ((s["x0"], s["y0"]), (s["x1"], s["y1"]))
         )
         shift = (ends[0] - 0.0 + ends[1] - length) / 2
-        along_s = shift / (length / report["exposure"]["exptime_s"])
+        along_s = shift / (length / exposure["exptime_s"])
     return {
         "cross_px": cross,
         "cross_max_px": cross_max,

@@ -43,16 +43,23 @@ def test_the_samples_are_fixed_by_pointing_and_date():
     assert len(prediction_sample.DECAM_POSITIONS) * len(prediction_sample.DECAM_DATES) == 50
 
 
+START, END = "2025-01-01T00:00:00.000", "2025-01-01T00:00:10.000"
+
+
 def test_offsets_across_and_along_the_track():
     t = track(1, 0, 0, 1000, 0)
-    t.update(enters=False, leaves=False, elements={"age_days": 0.5})
-    report = {"exposure": {"exptime_s": 10.0}, "tracks": [t], "streaks": []}
+    t.update(enters=START, leaves=END, elements={"age_days": 0.5})
+    report = {
+        "exposure": {"start": START, "end": END, "exptime_s": 10.0},
+        "tracks": [t],
+        "streaks": [],
+    }
     # 4 px to the side of the track, starting and ending 50 px later: 0.5 s at 100 px/s.
     cand = {"streak": streak(50, 4, 1050, 4), "track": t}
     o = prediction_sample.offsets(report, cand)
     assert abs(abs(o["cross_px"]) - 4.0) < 1e-9 and abs(o["cross_max_px"] - 4.0) < 1e-9
     assert abs(o["along_s"] - 0.5) < 1e-9 and o["age_days"] == 0.5
-    t["enters"] = True  # the image edge cuts the track: no along-track offset
+    t["enters"] = "2025-01-01T00:00:03.000"  # comes in through an edge: no along-track offset
     assert prediction_sample.offsets(report, cand)["along_s"] is None
 
 
@@ -60,8 +67,9 @@ def test_measure_uses_only_the_candidates_kept_by_eye(tmp_path):
     import json
 
     t = track(1, 0, 0, 1000, 0)
-    t.update(enters=False, leaves=False, elements={"age_days": 0.5})
-    report = {"exposure": {"exptime_s": 10.0}, "tracks": [t], "streaks": [streak(0, 4, 1000, 4)]}
+    t.update(enters=START, leaves=END, elements={"age_days": 0.5})
+    exposure = {"start": START, "end": END, "exptime_s": 10.0}
+    report = {"exposure": exposure, "tracks": [t], "streaks": [streak(0, 4, 1000, 4)]}
     for name in ("a", "b"):
         (tmp_path / f"{name}.json").write_text(json.dumps(report))
     tsv = tmp_path / "candidates.tsv"
