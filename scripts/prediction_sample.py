@@ -1,0 +1,424 @@
+"""The images and reference trails of the prediction protocol (docs/validation/).
+
+Three steps, each written to files so that the next one can be checked and rerun:
+
+1. ``list``: choose the images by a query on date and pointing only, and write them to a
+   TSV file. This list goes in the report before anything is run on the images.
+       python scripts/prediction_sample.py list --archive ztf --out ztf-images.tsv
+       python scripts/prediction_sample.py list --archive decam --out decam-images.tsv
+2. ``run``: for every image of a list (or one part of it), download it, run ``satlint lint``,
+   keep its JSON report, delete the image, and write a cutout of every *candidate*: a
+   detected streak with exactly one sunlit prediction within 200 px across it, in the same
+   direction (2 degrees), the gate of the protocol.
+       python scripts/prediction_sample.py run ztf-images.tsv --out results --part 1/10
+3. Candidates are then checked by eye on their cutouts, and the answer (yes or no) is
+   written in the ``by_eye`` column of ``candidates.tsv``.
+4. ``measure``: the tables of the report, from the candidates kept by eye.
+       python scripts/prediction_sample.py measure results/candidates.tsv --reports results
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import decam_sample
+import ztf_sample
+from ztf_sample import USER_AGENT, _retry, lint_one
+
+# ZTF: 20 pointings spread in right ascension, at two declinations, and 10 dates spread
+# over 2025: for each pointing and date, the first science image of the 14 days that
+# follow (quality flags clear). At most 200 images.
+ZTF_POSITIONS = [(18.0 * k, 10.0 if k % 2 == 0 else 40.0) for k in range(20)]
+ZTF_DATES_JD = [2460690.5 + 36.5 * i for i in range(10)]  # from 2025-01-15
+# DECam: 10 pointings and 5 dates, the first public instcal exposure of the 14 days that
+# follow. At most 50 images.
+DECAM_POSITIONS = [(36.0 * k, -10.0 if k % 2 == 0 else -40.0) for k in range(10)]
+DECAM_DATES = ["2025-02-01", "2025-04-15", "2025-06-27", "2025-09-08", "2025-11-20"]
+WINDOW_DAYS = 14
+
+GATE_ACROSS_PX = 200.0
+GATE_ANGLE_DEG = 2.0
+FIELDS = ["archive", "ra", "dec", "window_start", "image", "url", "obsdate"]
+CANDIDATE_FIELDS = [
+    "image",
+    "candidate",
+    "norad_id",
+    "name",
+    "cutout",
+    "archive",
+    "scale_arcsec",
+    "by_eye",
+]
+AGE_BINS_DAYS = [(0, 1), (1, 2), (2, 4), (4, 7), (7, 14)]
+
+
+def _jd_to_date(jd: float) -> str:
+    from astropy.time import Time
+
+    return Time(jd, format="jd").strftime("%Y-%m-%d")
+
+
+def list_ztf() -> list[dict]:
+    from concurrent.futures import ThreadPoolExecutor
+
+    cells = [(ra, dec, start) for ra, dec in ZTF_POSITIONS for start in ZTF_DATES_JD]
+
+    def first(cell):
+        ra, dec, start = cell
+        found = _retry(lambda: ztf_sample.search(ra, dec, start, start + WINDOW_DAYS))
+        if not found:
+            return None
+        url = ztf_sample.image_url(found[0])
+        print(url.rsplit("/", 1)[1], flush=True)
+        return {
+            "archive": "ztf",
+            "ra": ra,
+            "dec": dec,
+            "window_start": _jd_to_date(start),
+            "image": url.rsplit("/", 1)[1].removesuffix("_sciimg.fits"),
+            "url": url,
+            "obsdate": found[0]["obsdate"],
+        }
+
+    # The archive answers slowly; the queries run side by side, the list keeps their order.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return [r for r in pool.map(first, cells) if r is not None]
+
+
+def list_decam() -> list[dict]:
+    from datetime import date, timedelta
+
+    rows = []
+    for ra, dec in DECAM_POSITIONS:
+        for start in DECAM_DATES:
+            end = (date.fromisoformat(start) + timedelta(days=WINDOW_DAYS)).isoformat()
+            found = _retry(
+                lambda ra=ra, dec=dec, start=start, end=end: decam_sample.search(
+                    ra, dec, start, end
+                )
+            )
+            if not found:
+                continue
+            row = found[0]
+            rows.append(
+                {
+                    "archive": "decam",
+                    "ra": ra,
+                    "dec": dec,
+                    "window_start": start,
+                    "image": Path(row["archive_filename"]).name.removesuffix(".fits.fz"),
+                    "url": decam_sample.image_url(row),
+                    "obsdate": row["dateobs_center"],
+                }
+            )
+            print(rows[-1]["image"], flush=True)
+    return rows
+
+
+def candidates(report: dict) -> list[dict]:
+    """The detected streaks with exactly one sunlit prediction near them (the gate)."""
+    out = []
+    tracks = [t for t in report["tracks"] if t["sunlit"]]
+    for s in report["streaks"]:
+        near = [t for t in tracks if _near(s, t)]
+        if len(near) == 1:
+            out.append({"streak": s, "track": near[0]})
+    return out
+
+
+def _near(s: dict, t: dict) -> bool:
+    first, last = t["segments"][0], t["segments"][-1]
+    tx0, ty0, tx1, ty1 = first["x0"], first["y0"], last["x1"], last["y1"]
+    length = math.hypot(tx1 - tx0, ty1 - ty0)
+    if length == 0:
+        return False
+    ux, uy = (tx1 - tx0) / length, (ty1 - ty0) / length
+    a_s = math.degrees(math.atan2(s["y1"] - s["y0"], s["x1"] - s["x0"])) % 180.0
+    a_t = math.degrees(math.atan2(uy, ux)) % 180.0
+    d = abs(a_s - a_t)
+    if min(d, 180.0 - d) > GATE_ANGLE_DEG:
+        return False
+    return all(
+        abs((x - tx0) * uy - (y - ty0) * ux) <= GATE_ACROSS_PX
+        for x, y in ((s["x0"], s["y0"]), (s["x1"], s["y1"]))
+    )
+
+
+def pixel_scale_arcsec(fits_path: Path, hdu: int) -> float:
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    from astropy.wcs.utils import proj_plane_pixel_scales
+
+    with fits.open(fits_path) as hdul:
+        wcs = WCS(hdul[hdu].header).celestial
+    return float(proj_plane_pixel_scales(wcs).mean() * 3600.0)
+
+
+def offsets(report: dict, cand: dict) -> dict:
+    """The offsets of one reference trail from its predicted track (prediction protocol).
+
+    Cross-track: signed distance from the predicted line to the middle of the detected
+    streak. Along-track: mean shift of the detected ends along the track, only when the
+    predicted track starts and ends inside the image (otherwise the image edge, not the
+    satellite, sets where the trail stops), in seconds of time with the apparent speed.
+    """
+    s, t = cand["streak"], cand["track"]
+    first, last = t["segments"][0], t["segments"][-1]
+    tx0, ty0, tx1, ty1 = first["x0"], first["y0"], last["x1"], last["y1"]
+    length = math.hypot(tx1 - tx0, ty1 - ty0)
+    ux, uy = (tx1 - tx0) / length, (ty1 - ty0) / length
+    mx, my = (s["x0"] + s["x1"]) / 2, (s["y0"] + s["y1"]) / 2
+    cross = (mx - tx0) * uy - (my - ty0) * ux
+    # The farthest end, for the corridor: a trail is inside only if both its ends are.
+    cross_max = max(
+        abs((x - tx0) * uy - (y - ty0) * ux) for x, y in ((s["x0"], s["y0"]), (s["x1"], s["y1"]))
+    )
+    along_s = None
+    exposure = report["exposure"]
+    # "enters" and "leaves" are the times the track comes into and out of the image: it
+    # starts and ends inside the image when they are the start and end of the exposure.
+    if t["enters"] == exposure["start"] and t["leaves"] == exposure["end"]:
+        # The detected ends, ordered along the track direction, against the predicted ones.
+        ends = sorted(
+            ((x - tx0) * ux + (y - ty0) * uy) for x, y in ((s["x0"], s["y0"]), (s["x1"], s["y1"]))
+        )
+        shift = (ends[0] - 0.0 + ends[1] - length) / 2
+        along_s = shift / (length / exposure["exptime_s"])
+    return {
+        "cross_px": cross,
+        "cross_max_px": cross_max,
+        "along_s": along_s,
+        "age_days": t["elements"]["age_days"],
+    }
+
+
+def measure(candidate_files: list[Path], reports_dirs: list[Path]) -> str:
+    """The tables of the report, from the candidates kept by eye."""
+    import numpy as np
+
+    rows = []
+    for path in candidate_files:
+        for c in csv.DictReader(path.open(), delimiter="\t"):
+            if c["by_eye"].strip().lower() not in ("yes", "y", "oui", "o"):
+                continue
+            report = next(
+                json.loads((d / f"{c['image']}.json").read_text())
+                for d in reports_dirs
+                if (d / f"{c['image']}.json").exists()
+            )
+            cand = candidates(report)[int(c["candidate"])]
+            o = offsets(report, cand)
+            scale = float(c["scale_arcsec"])
+            rows.append(
+                {
+                    **c,
+                    **o,
+                    "cross_arcsec": o["cross_px"] * scale,
+                    "cross_max_arcsec": o["cross_max_px"] * scale,
+                }
+            )
+    lines = []
+    for archive in sorted({r["archive"] for r in rows}):
+        sel = [r for r in rows if r["archive"] == archive]
+        lines += [
+            f"### {archive} ({len(sel)} reference trails)",
+            "",
+            "| Element age (days) | Trails | Cross-track median / 95th pct / max (arcsec) "
+            "| Along-track trails | Along-track median / 95th pct / max (s) |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for lo, hi in [(0, 14), *AGE_BINS_DAYS]:
+            b = [r for r in sel if lo <= abs(r["age_days"]) < hi]
+            cross = np.abs([r["cross_arcsec"] for r in b])
+            along = np.abs([r["along_s"] for r in b if r["along_s"] is not None])
+            label = "all" if (lo, hi) == (0, 14) else f"{lo}-{hi}"
+            lines.append(
+                f"| {label} | {len(b)} | {_stats(cross)} | {len(along)} | {_stats(along)} |"
+            )
+        lines.append("")
+    lines += _corridor(rows)
+    return "\n".join(lines)
+
+
+def _stats(values) -> str:
+    import numpy as np
+
+    if len(values) == 0:
+        return "-"
+    return " / ".join(
+        f"{v:.1f}" for v in (np.median(values), np.percentile(values, 95), np.max(values))
+    )
+
+
+def _corridor(rows: list[dict]) -> list[str]:
+    """Corridor widths from half of the images (seed 0), coverage on the other half."""
+    import numpy as np
+
+    images = sorted({r["image"] for r in rows})
+    rng = np.random.default_rng(0)
+    half = set(rng.permutation(images)[: len(images) // 2])
+    fit = [r for r in rows if r["image"] in half]
+    test = [r for r in rows if r["image"] not in half]
+    lines = [
+        "### Corridor (widths from one half of the images, coverage on the other)",
+        "",
+        "| Element age (days) | Width: 95th pct of cross-track (arcsec) | Held-out trails "
+        "| Entirely inside |",
+        "| --- | --- | --- | --- |",
+    ]
+    inside_all = total = 0
+    for lo, hi in AGE_BINS_DAYS:
+        f = np.abs([r["cross_arcsec"] for r in fit if lo <= abs(r["age_days"]) < hi])
+        t = [r for r in test if lo <= abs(r["age_days"]) < hi]
+        if len(f) == 0:
+            lines.append(f"| {lo}-{hi} | - | {len(t)} | - |")
+            continue
+        width = float(np.percentile(f, 95))
+        inside = sum(r["cross_max_arcsec"] <= width for r in t)
+        inside_all += inside
+        total += len(t)
+        lines.append(f"| {lo}-{hi} | {width:.1f} | {len(t)} | {inside} |")
+    share = f"{inside_all / total:.2f}" if total else "-"
+    lines += ["", f"Coverage on the held-out half: {inside_all} / {total} ({share})."]
+    return lines
+
+
+def cutout(fits_path: Path, hdu: int, cand: dict, out: Path) -> None:
+    """A PNG of the streak with the predicted track drawn beside it (offset 30 px, so that
+    the trail itself stays visible), for the check by eye."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from astropy.io import fits
+
+    data = np.asarray(fits.getdata(fits_path, ext=hdu), dtype=float)
+    s, t = cand["streak"], cand["track"]
+    xs = [s["x0"], s["x1"]] + [v for g in t["segments"] for v in (g["x0"], g["x1"])]
+    ys = [s["y0"], s["y1"]] + [v for g in t["segments"] for v in (g["y0"], g["y1"])]
+    pad = 80
+    h, w = data.shape
+    x0, x1 = int(max(min(xs) - pad, 0)), int(min(max(xs) + pad, w))
+    y0, y1 = int(max(min(ys) - pad, 0)), int(min(max(ys) + pad, h))
+    crop = data[y0:y1, x0:x1]
+    finite = crop[np.isfinite(crop)]
+    med = np.median(finite)
+    std = 1.4826 * np.median(np.abs(finite - med)) or 1.0
+    fig, ax = plt.subplots(figsize=(7, 7 * (y1 - y0) / max(x1 - x0, 1) + 0.6))
+    ax.imshow(
+        crop,
+        origin="lower",
+        cmap="gray",
+        vmin=med - std,
+        vmax=med + 6 * std,
+        extent=(x0, x1, y0, y1),
+    )
+    for g in t["segments"]:
+        dx, dy = g["x1"] - g["x0"], g["y1"] - g["y0"]
+        n = math.hypot(dx, dy) or 1.0
+        ox, oy = -dy / n * 30, dx / n * 30
+        ax.plot([g["x0"] + ox, g["x1"] + ox], [g["y0"] + oy, g["y1"] + oy], color="orange", lw=1)
+    ax.set_title(
+        f"{t['name']} ({t['norad_id']}) — orange: prediction, 30 px to the side", fontsize=9
+    )
+    ax.set_xticks([]), ax.set_yticks([])
+    fig.tight_layout()
+    fig.savefig(out, dpi=90)
+    plt.close(fig)
+
+
+def _download(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=900) as response:
+        return response.read()
+
+
+def run(images: Path, out: Path, part: str) -> int:
+    k, n = (int(v) for v in part.split("/"))
+    rows = list(csv.DictReader(images.open(), delimiter="\t"))
+    rows = rows[k - 1 :: n]  # one image in n, so every part spreads over dates and sky
+    out.mkdir(parents=True, exist_ok=True)
+    found = []
+    summary = []
+    for row in rows:
+        name = row["image"]
+        hdu = 1 if row["archive"] == "decam" else 0
+        fits_path = out / f"{name}.fits"
+        entry = {"image": name}
+        try:
+            fits_path.write_bytes(_retry(lambda row=row: _download(row["url"])))
+            entry.update(lint_one(fits_path, name, out, hdu=hdu if hdu else None))
+            if "error" not in entry:
+                report = json.loads((out / f"{name}.json").read_text())
+                scale = pixel_scale_arcsec(fits_path, hdu)
+                for i, cand in enumerate(candidates(report)):
+                    png = out / f"{name}_candidate{i}.png"
+                    cutout(fits_path, hdu, cand, png)
+                    t = cand["track"]
+                    found.append(
+                        {
+                            "image": name,
+                            "candidate": i,
+                            "norad_id": t["norad_id"],
+                            "name": t["name"],
+                            "cutout": png.name,
+                            "archive": row["archive"],
+                            "scale_arcsec": round(scale, 4),
+                            "by_eye": "",
+                        }
+                    )
+        except OSError as exc:
+            entry["error"] = str(exc)
+        finally:
+            fits_path.unlink(missing_ok=True)  # the images are never kept
+        summary.append(entry)
+        print(json.dumps(entry), flush=True)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    with (out / "candidates.tsv").open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, CANDIDATE_FIELDS, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(found)
+    print(f"{len(rows)} images, {len(found)} candidates")
+    return 0 if any("error" not in e for e in summary) else 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("list")
+    p.add_argument("--archive", choices=["ztf", "decam"], required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p = sub.add_parser("run")
+    p.add_argument("images", type=Path)
+    p.add_argument("--out", type=Path, default=Path("results"))
+    p.add_argument("--part", default="1/1", help="k/n: run one image in n, starting at the k-th")
+    p = sub.add_parser("measure")
+    p.add_argument("candidates", type=Path, nargs="+", help="candidates.tsv files, by_eye filled")
+    p.add_argument(
+        "--reports", type=Path, nargs="+", required=True, help="folders of the JSON reports"
+    )
+    args = parser.parse_args(argv)
+    if args.command == "measure":
+        print(measure(args.candidates, args.reports))
+        return 0
+    if args.command == "list":
+        rows = list_ztf() if args.archive == "ztf" else list_decam()
+        with args.out.open("w", newline="") as fh:
+            writer = csv.DictWriter(fh, FIELDS, delimiter="\t")
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f"{len(rows)} images listed on {time.strftime('%Y-%m-%d')}")
+        return 0
+    return run(args.images, args.out, args.part)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
