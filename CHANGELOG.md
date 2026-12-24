@@ -18,7 +18,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Images whose WCS keeps lookup-table distortions in other extensions (HST `_flc` files)
   are read with them, instead of failing with "no celestial WCS".
-
 - Downloads of orbital elements are retried once after a 502, 503 or 504 answer, as after a
   timeout: SatChecker returns these during short outages.
 - Saturated stars no longer give false streaks when the header gives the saturation level
