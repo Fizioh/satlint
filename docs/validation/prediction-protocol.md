@@ -1,6 +1,6 @@
 # Protocol: prediction of satellite trails in archive images
 
-- **Version:** 1.1 (proposed on 2026-12-24, not yet accepted by the maintainer)
+- **Version:** 1.1, accepted by the maintainer on 2026-12-24
 - **Status:** Version 1.0 was fixed on 2026-12-14 by the maintainer, before any
   measurement. The measurement script is written after this date; until its report is
   published, no prediction accuracy is claimed.
