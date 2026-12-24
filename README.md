@@ -164,7 +164,8 @@ The Hough detector removes a smooth background (medians of 32-pixel blocks), kee
 2 sigma above it, measures each candidate against the level just beside it (so that
 nebulae and galaxies are not taken for streaks), joins the collinear pieces it
 finds, follows each line to where its signal starts and stops, and rejects rows of stars by
-asking for a continuous signal along the streak, also once pieces are joined. It misses
+asking for a continuous signal along the streak, also once pieces are joined, and, for a
+streak shorter than 150 px, along nearly all its length. It misses
 faint streaks: finding them along the predicted tracks is the job of the matched filter of
 `satlint lint`.
 

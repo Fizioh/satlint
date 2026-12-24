@@ -24,6 +24,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Saturated stars no longer give false streaks when the header gives the saturation level
   (`SATURATE`): streaks along the detector rows or columns that touch saturated or
   non-finite pixels are dropped.
+- The Hough detector no longer reports short chains of stars or galaxies: a streak shorter
+  than 150 px must stand above the noise on nearly all its length.
 - The Hough detector no longer joins separate pieces on one line (two stars, say) into one
   long streak: the joined streak must be continuous.
 
