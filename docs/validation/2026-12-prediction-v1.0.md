@@ -35,8 +35,9 @@ pointing). Listed on 2026-12-24:
 the first public `instcal` exposure of each night; first CCD only. A grid of pointings like
 ZTF's was tried first and gave no image (DECam points at survey fields, so few exposures
 fall within 1 degree of an arbitrary point within 14 days); the rule was changed before any
-DECam image was listed or opened. List: TBD, made before the DECam images are run
-(`prediction-images-decam.tsv`).
+DECam image was listed or opened. Of the 50 nights, 36 had a public exposure. Listed on
+2026-12-24, before any of them was run:
+[prediction-images-decam.tsv](prediction-images-decam.tsv) (36 images).
 
 The protocol asked for 200 ZTF and 50 DECam images; the counts above are what the rule
 gives, and the report keeps them.
@@ -44,7 +45,7 @@ gives, and the report keeps them.
 | Source | Access date | Licence |
 | --- | --- | --- |
 | ZTF science images, IRSA | 2026-12-24 | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
-| DECam images, NOIRLab Astro Data Archive | TBD | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
+| DECam images, NOIRLab Astro Data Archive | 2026-12-24 | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
 | Orbital elements, SatChecker | at the run | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
 
 ## Reference trails
