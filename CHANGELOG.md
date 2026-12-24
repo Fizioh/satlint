@@ -18,7 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `satlint-bench` no longer counts as a false positive a trail already in the image that a
   detector finds again with other ends once a trail is injected: a streak within 20 px of
-  the line of one found before injection is set aside, as the protocol says.
+  the line of one found before injection, or with both ends within 20 px of it, is set
+  aside, as the protocol says.
 - Images whose WCS keeps lookup-table distortions in other extensions (HST `_flc` files)
   are read with them, instead of failing with "no celestial WCS".
 - Downloads of orbital elements are retried once after a 502, 503 or 504 answer, as after a
