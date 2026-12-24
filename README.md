@@ -52,8 +52,8 @@ demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects che
 - The image needs a celestial WCS, an exposure start (`DATE-BEG`, `DATE-OBS`, `SHUTOPEN` or
   `MJD-OBS`) and an exposure time (`EXPTIME`). The observatory is read from `OBSGEO-*` or
   `OBSLAT`/`OBSLON`/`OBSALT`, or recognised from
-  `TELESCOP`/`INSTRUME` for ZTF (Palomar) and DECam (Cerro Tololo); otherwise give it with
-  `--site LAT,LON,HEIGHT`.
+  `TELESCOP`/`INSTRUME` for ZTF (Palomar), DECam (Cerro Tololo) and HST; otherwise give it
+  with `--site LAT,LON,HEIGHT`.
 - `--elements FILE` uses a two- or three-line element file instead of downloading elements
   (see [Configuration](#configuration)), which also lets satlint run offline.
 - `--png FILE` also draws the image with the predicted tracks, to check them by eye
@@ -61,7 +61,10 @@ demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects che
   (`pip install "satlint[plot]"`).
 - `--json` prints the full result, `--hdu N` picks an extension, `--step S` sets the sampling
   step in seconds (default 1). Input errors exit with status 2 and a message.
-- Space-based observatories such as HST are not supported yet.
+- HST images are seen from HST: satlint follows the telescope with its own orbital elements
+  (NORAD 20580), from the same catalogue as the satellites, over the exposure. The two ACS
+  chips are separate extensions (`--hdu 1` and `--hdu 4` in `_flc` files). Other telescopes
+  in orbit are not known yet.
 
 `satlint lint` adds detection to the prediction. On a synthetic image with one predicted
 satellite trail and one streak that no known object explains

@@ -83,15 +83,18 @@ def catalogue(exposure: Exposure, matches: Sequence[Match]) -> Table:
     table["sunlit"] = masked([None if x is None else x.sunlit for x in t], bool, False)
     for name, text in COLUMNS.items():
         table[name].description = text
-    table.meta.update(
-        {
-            "satlint_version": __version__,
-            "site": exposure.site.name,
-            "site_lat_deg": exposure.site.lat_deg,
-            "site_lon_deg": exposure.site.lon_deg,
-            "site_height_m": exposure.site.height_m,
-        }
-    )
+    site = exposure.site
+    table.meta.update({"satlint_version": __version__, "site": site.name})
+    if site.in_orbit:
+        table.meta["site_norad_id"] = site.norad_id
+    else:
+        table.meta.update(
+            {
+                "site_lat_deg": site.lat_deg,
+                "site_lon_deg": site.lon_deg,
+                "site_height_m": site.height_m,
+            }
+        )
     return table
 
 

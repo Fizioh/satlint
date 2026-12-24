@@ -132,3 +132,55 @@ def test_invalid_step(pass_start):
 )
 def test_cylindrical_shadow(position_km, lit):
     assert _sunlit(np.array(position_km), np.array([1.0, 0.0, 0.0])) is lit
+
+
+def test_from_an_observatory_in_orbit_the_direction_matches_skyfield(pass_start):
+    from dataclasses import replace
+
+    from satlint.fits import Site
+
+    telescope = synthetic_elements(70100, raan_deg=100.0, mean_anomaly_deg=358.0, revs_per_day=15.2)
+    high = synthetic_elements(70101, raan_deg=100.0, revs_per_day=13.0)  # higher, ahead of it
+    site = Site("test telescope", None, None, None, norad_id=70100)
+    exp = replace(_exposure(0.0, 0.0, pass_start, exptime=1.0), site=site)
+    ra, dec, _ = _topocentric(exp, [telescope, high], pass_start + TimeDelta([0.0], format="sec"))
+    a = EarthSatellite(telescope.line1, telescope.line2, ts=TS)
+    b = EarthSatellite(high.line1, high.line2, ts=TS)
+    t = TS.from_astropy(pass_start)
+    ra_ref, dec_ref, _ = (b.at(t) - a.at(t)).radec()
+    sep_arcsec = (
+        np.hypot(
+            (ra[1, 0] - ra_ref._degrees) * np.cos(np.radians(dec[1, 0])),
+            dec[1, 0] - dec_ref.degrees,
+        )
+        * 3600
+    )
+    assert sep_arcsec < 1.0
+    assert np.isnan(ra[0, 0])  # the telescope is never a target of its own
+
+
+def test_an_observatory_in_orbit_needs_its_own_elements(pass_start):
+    from dataclasses import replace
+
+    from satlint.fits import Site
+    from satlint.predict import ObservatoryElementsError
+
+    site = Site("test telescope", None, None, None, norad_id=70100)
+    exp = replace(_exposure(0.0, 0.0, pass_start), site=site)
+    with pytest.raises(ObservatoryElementsError, match="70100"):
+        predict(exp, [SAT])
+
+
+def test_hst_images_are_seen_from_hst(write_fits, pass_start):
+    from satlint.fits import HST, read_exposure
+
+    path = write_fits(
+        shape=(100, 100),
+        wcs_kwargs={"ra": 10.0, "dec": 20.0, "scale_arcsec": 0.05},
+        DATE_OBS=pass_start.isot[:10],
+        TIME_OBS=pass_start.isot[11:19],
+        EXPTIME=600.0,
+        TELESCOP="HST",
+    )
+    exposure = read_exposure(path)
+    assert exposure.site == HST and exposure.site.norad_id == 20580 and exposure.site.in_orbit

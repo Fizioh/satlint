@@ -110,6 +110,7 @@ def prediction_report(exposure, n_elements: int, tracks) -> dict:
             "lat_deg": exposure.site.lat_deg,
             "lon_deg": exposure.site.lon_deg,
             "height_m": exposure.site.height_m,
+            "norad_id": exposure.site.norad_id,
         },
         "objects_checked": n_elements,
         "tracks": [
