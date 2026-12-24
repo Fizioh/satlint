@@ -12,6 +12,9 @@ on:
       trials:
         description: Trials per brightness and image (the protocol asks for 200)
         default: "200"
+      images:
+        description: 'Images to run, as a JSON list (empty: every image of the report)'
+        default: ""
   pull_request:
     paths:
       - .github/workflows/bench.yml
