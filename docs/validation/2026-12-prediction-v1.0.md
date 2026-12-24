@@ -75,11 +75,28 @@ TBD.
 | --- | --- | --- | --- |
 | Predictions follow the real trail across the track | median cross-track offset ≤ 10 arcsec, elements < 2 days old | TBD | TBD |
 | The corridor means what it says | coverage ≥ 90% on the held-out half | TBD | TBD |
-| Check: objects predicted by both satlint and SatChecker | expected ≥ 98% | ZTF: 30 of 30 objects, on 136 images (100%); DECam: TBD | — |
+| Check: objects predicted by both satlint and SatChecker | expected ≥ 98% | ZTF: 30 of 30 (136 images); DECam: 5 of 6 (36 images, 83%), explained below | — |
 
 ## Error analysis
 
-TBD.
+**The check against SatChecker.** `prediction_sample.py compare` asks SatChecker's
+field-of-view service for the same site, start time and duration, and counts an object
+when one of its positions, or the segment between two consecutive ones, falls inside the
+image.
+
+- A first version missed satellites that cross a small image between two of SatChecker's
+  samples, a second apart (DECam: three objects crossing one CCD in 0.06 to 0.4 s). Fixed
+  before these figures (#51, #52).
+- The one DECam object left, STARLINK-34189, has no elements in SatChecker's field-of-view
+  service around that exposure (asked with every `data_source`), while SatChecker's
+  `tles-at-epoch` service, which satlint uses, gave elements for it. The two services of
+  SatChecker do not use the same elements; this is not a fault of satlint's propagation or
+  projection, so it is reported, not counted as a bug.
+- SatChecker's answers were not stable over the day: one of three runs of the ZTF check,
+  in the afternoon of 2026-12-24, gave 25 of 30 instead of 30 of 30, and the five objects
+  came back on the next run. The figure above is the last run.
+
+TBD: the offsets, once the candidates are checked by eye.
 
 ## Limitations
 
