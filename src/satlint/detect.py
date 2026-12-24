@@ -304,9 +304,32 @@ def _refine_ends(
     return Streak(float(xs[lo]), float(ys[lo]), float(xs[hi]), float(ys[hi]), s.snr, s.detector)
 
 
-def _continuous(clean: np.ndarray, std: float, s: Streak, min_median_sigma: float = 1.5) -> bool:
+def _continuous(
+    clean: np.ndarray,
+    std: float,
+    s: Streak,
+    min_median_sigma: float = 1.5,
+    short_px: float = 150.0,
+    short_min_cover: float = 0.95,
+) -> bool:
     """Whether the signal is continuous along ``s``: the median of the 3-pixel band along it
-    stands above the noise, as :func:`_refine_ends` requires (stars in a row do not pass)."""
+    stands above the noise, as :func:`_refine_ends` requires (stars in a row do not pass).
+
+    A streak shorter than ``short_px`` must also stand above that level on nearly all its
+    length (``short_min_cover``): the short false streaks of crowded fields are chains of
+    two or three stars or galaxies, with gaps between them, and a short real trail has
+    none. Longer trails may fade or flare along the way, so they are not held to this.
+    """
+    band = _band(clean, std, s)
+    level = min_median_sigma * std / math.sqrt(3)
+    if np.median(band) < level:
+        return False
+    return s.length_px >= short_px or float(np.mean(band >= level)) >= short_min_cover
+
+
+def _band(clean: np.ndarray, std: float, s: Streak) -> np.ndarray:
+    """The mean of the 3-pixel band along ``s``, one value per pixel of length, each pixel
+    clipped at 5 sigma."""
     h, w = clean.shape
     n = max(int(s.length_px), 1) + 1
     xs, ys = np.linspace(s.x0, s.x1, n), np.linspace(s.y0, s.y1, n)
@@ -316,7 +339,7 @@ def _continuous(clean: np.ndarray, std: float, s: Streak, min_median_sigma: floa
         cols = np.clip(np.rint(xs - k * uy).astype(int), 0, w - 1)
         rows = np.clip(np.rint(ys + k * ux).astype(int), 0, h - 1)
         band += np.minimum(clean[rows, cols], 5.0 * std)
-    return bool(np.median(band / 3.0) >= min_median_sigma * std / math.sqrt(3))
+    return band / 3.0
 
 
 def _lies_along(s: Streak, k: Streak, offset_px: float) -> bool:
