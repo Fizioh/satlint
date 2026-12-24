@@ -12,9 +12,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Project scaffolding and community documentation.
 - `satlint-bench --summarize` prints the table for per-trial CSVs from several runs, and a
   Bench workflow runs the injection-recovery protocol, one job per image and brightness.
+- HST images: the observer is HST itself, followed with its own orbital elements.
 
 ### Fixed
 
+- Images whose WCS keeps lookup-table distortions in other extensions (HST `_flc` files)
+  are read with them, instead of failing with "no celestial WCS".
 - Downloads of orbital elements are retried once after a 502, 503 or 504 answer, as after a
   timeout: SatChecker returns these during short outages.
 - Saturated stars no longer give false streaks when the header gives the saturation level

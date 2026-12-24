@@ -24,14 +24,26 @@ class FitsMetadataError(ValueError):
 
 @dataclass(frozen=True)
 class Site:
-    """An observatory on the ground: geodetic latitude and longitude (degrees), height (m)."""
+    """An observatory on the ground: geodetic latitude and longitude (degrees), height (m).
+
+    An observatory in orbit has no latitude, longitude or height but its NORAD catalogue
+    number: satlint follows it with its own orbital elements, from the same catalogue as
+    the satellites it looks for.
+    """
 
     name: str
-    lat_deg: float
-    lon_deg: float
-    height_m: float
+    lat_deg: float | None
+    lon_deg: float | None
+    height_m: float | None
+    norad_id: int | None = None
+
+    @property
+    def in_orbit(self) -> bool:
+        return self.norad_id is not None
 
     def location(self) -> EarthLocation:
+        if self.in_orbit:
+            raise ValueError(f"{self.name} is in orbit: it has no fixed location")
         return EarthLocation.from_geodetic(
             lon=self.lon_deg * u.deg, lat=self.lat_deg * u.deg, height=self.height_m * u.m
         )
@@ -41,6 +53,7 @@ class Site:
 # Coordinates from the astropy observatory registry (sites "palomar" and "ctio").
 PALOMAR = Site("Palomar Observatory", 33.356, -116.863, 1706.0)
 CTIO = Site("Cerro Tololo Inter-American Observatory", -30.165278, -70.815, 2215.0)
+HST = Site("Hubble Space Telescope", None, None, None, norad_id=20580)
 KNOWN_SITES: dict[str, Site] = {
     "P48": PALOMAR,
     "PALOMAR 48-INCH": PALOMAR,  # ZTF science images: TELESCOP = 'Palomar 48-inch'
@@ -48,6 +61,7 @@ KNOWN_SITES: dict[str, Site] = {
     "ZTF/MOSAIC": PALOMAR,
     "DECAM": CTIO,  # DECam: INSTRUME = 'DECam'
     "CTIO 4.0-M TELESCOPE": CTIO,
+    "HST": HST,  # HST images: TELESCOP = 'HST'
 }
 
 
@@ -89,7 +103,7 @@ def read_exposure(path: str | Path, hdu: int | None = None, site: Site | None = 
         # Mosaics often keep the time and the telescope in the primary header only.
         merged = hdul[0].header.copy()
         merged.update(header)
-        wcs = _celestial_wcs(header)
+        wcs = _celestial_wcs(header, hdul)
         if wcs is None:
             raise FitsMetadataError(f"{path}[{index}]: no celestial WCS")
         _check_equatorial(wcs, path, index)
@@ -106,16 +120,22 @@ def read_exposure(path: str | Path, hdu: int | None = None, site: Site | None = 
 
 def _first_image_with_wcs(hdul: fits.HDUList) -> int:
     for i, h in enumerate(hdul):
-        if h.data is not None and getattr(h.data, "ndim", 0) == 2 and _celestial_wcs(h.header):
+        if (
+            h.data is not None
+            and getattr(h.data, "ndim", 0) == 2
+            and _celestial_wcs(h.header, hdul)
+        ):
             return i
     raise FitsMetadataError("no 2D image with a celestial WCS")
 
 
-def _celestial_wcs(header: fits.Header) -> WCS | None:
+def _celestial_wcs(header: fits.Header, hdul: fits.HDUList | None = None) -> WCS | None:
+    """The celestial WCS of ``header``; ``hdul`` holds the lookup-table distortions some
+    files keep in extensions of their own (HST: D2IMARR, WCSDVARR)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FITSFixedWarning)
         try:
-            wcs = WCS(header).celestial
+            wcs = WCS(header, hdul).celestial
         except Exception:
             return None
     return wcs if wcs.has_celestial and wcs.naxis == 2 else None

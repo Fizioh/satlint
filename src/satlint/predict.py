@@ -5,6 +5,9 @@ frame to GCRS, seen from the observatory, and projected with the image WCS. The 
 projection maps great circles to straight lines, so a track is a polyline clipped to the
 image.
 
+For an observatory in orbit (the Hubble Space Telescope), the observer is propagated with
+its own orbital elements, from the same catalogue, at the same times.
+
 Known simplifications, small compared with the error of public orbital elements:
 geometric directions (no annual aberration correction), a cylindrical Earth shadow for the
 illumination flag, and the exposure taken as a single continuous interval.
@@ -13,6 +16,7 @@ illumination flag, and the exposure taken as a single continuous interval.
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -27,6 +31,12 @@ from satlint.elements import ElementSet
 from satlint.fits import Exposure
 
 EARTH_RADIUS_KM = 6378.137
+
+
+class ObservatoryElementsError(ValueError):
+    """The observatory is in orbit and its orbital elements are not in the catalogue."""
+
+
 _TS = load.timescale(builtin=True)
 
 
@@ -85,8 +95,11 @@ def predict(
     ny, nx = exposure.shape
     center_ra, center_dec, radius = _footprint(exposure)
     sep = _separation(ra, dec, center_ra, center_dec)
-    step_motion = np.nanmax(_separation(ra[:, 1:], dec[:, 1:], ra[:, :-1], dec[:, :-1]), axis=1)
-    candidates = np.nonzero(np.nanmin(sep, axis=1) <= radius + np.nan_to_num(step_motion))[0]
+    with warnings.catch_warnings():  # objects SGP4 cannot propagate have no position at all
+        warnings.simplefilter("ignore", RuntimeWarning)
+        step_motion = np.nanmax(_separation(ra[:, 1:], dec[:, 1:], ra[:, :-1], dec[:, :-1]), axis=1)
+        closest = np.nanmin(sep, axis=1)
+    candidates = np.nonzero(closest <= radius + np.nan_to_num(step_motion))[0]
 
     mid = exposure.mid
     sun = _sun_unit_vector(mid)
@@ -130,10 +143,23 @@ def _topocentric(
     rot = TEME.rotation_at(t)  # (3, 3, nt), GCRS to TEME
     gcrs = np.einsum("ijn,sni->snj", rot, r_teme)  # (nsat, nt, 3), rotation transposed
     site = exposure.site
-    observer = wgs84.latlon(site.lat_deg, site.lon_deg, elevation_m=site.height_m)
-    obs = observer.at(t).position.km.T  # (nt, 3)
+    if site.in_orbit:
+        # The observatory is one of the objects: its own position, and it is not a target.
+        mine = [i for i, es in enumerate(elements) if es.norad_id == site.norad_id]
+        if not mine:
+            raise ObservatoryElementsError(
+                f"the orbital elements of {site.name} (NORAD {site.norad_id}) are not in "
+                "the catalogue used: they are needed to follow it"
+            )
+        obs = gcrs[mine[0]]  # (nt, 3)
+        err = err.copy()
+        err[mine] = 1  # never a track of its own
+    else:
+        observer = wgs84.latlon(site.lat_deg, site.lon_deg, elevation_m=site.height_m)
+        obs = observer.at(t).position.km.T  # (nt, 3)
     topo = gcrs - obs[np.newaxis]
     dist = np.linalg.norm(topo, axis=2)
+    dist[dist == 0] = np.nan  # the observatory itself, when it is in orbit
     ra = np.degrees(np.arctan2(topo[..., 1], topo[..., 0])) % 360.0
     dec = np.degrees(np.arcsin(np.clip(topo[..., 2] / dist, -1.0, 1.0)))
     bad = err != 0
