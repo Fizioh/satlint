@@ -41,8 +41,13 @@ The command is `python` with `satlint.detect.find("mrt", data)` and
 
 ## What it means for satlint
 
-- Keep `mrt` as the blind detector for HST and for deep fields; work on its completeness,
-  which stays near one half even for bright trails on the bench (to investigate).
+- Keep `mrt` as the blind detector for HST and for deep fields, for trails that cross most
+  of the image. On the injection-recovery bench its completeness stays near one half even
+  for bright trails; the per-trial rows show why: it finds the long trails and misses the
+  short ones (trails covering less than about half of the image). That is the method, not
+  the adapter: a median along a line through the whole image ignores a trail that covers
+  less than half of it. Running it on tiles of the image would recover shorter trails, at
+  several times the cost; not done.
 - Keep `hough` as the fast, dependency-light detector, and reduce its false detections.
 - satlint's own contribution is the matched filter along predicted tracks, and the list of
   streaks with no prediction.

@@ -175,3 +175,16 @@ def test_stars_in_a_row_are_not_continuous_but_a_trail_is():
     for image, expected in ((stars, False), (trail, True)):
         clean, std = subtract_local_background(image)
         assert _continuous(clean, std, line) is expected
+
+
+def test_a_short_chain_of_stars_is_not_a_streak_but_a_short_trail_is():
+    from satlint.detect import _continuous, subtract_local_background
+
+    chain = noisy_image(shape=(400, 800))
+    for x in range(300, 421, 12):  # stars every 12 px over 120 px, with gaps between them
+        add_star(chain, x, 200, peak=100.0)
+    trail = add_streak(noisy_image(shape=(400, 800)), 300, 200, 420, 200.3, peak=30.0)
+    line = Streak(300, 200, 420, 200.3, 0.0, "hough")
+    for image, expected in ((chain, False), (trail, True)):
+        clean, std = subtract_local_background(image)
+        assert _continuous(clean, std, line) is expected
