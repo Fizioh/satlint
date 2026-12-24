@@ -74,3 +74,14 @@ def test_summarize_combines_runs(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "| hough | 6 | 2 |" in out and "| hough | 8 | 2 |" in out
     assert main(["--summarize", str(tmp_path / "missing.csv")]) == 2
+
+
+def test_a_trail_already_in_the_image_found_again_with_other_ends_is_not_a_false_positive():
+    from satlint.bench import _already
+    from satlint.detect import Streak
+
+    before = Streak(2808, 1, 3071, 1018, 50.0, "hough")  # a real trail, 1051 px
+    shorter = Streak(2940, 483, 3071, 1007, 50.0, "hough")  # the same trail, found shorter
+    other = Streak(523, 2399, 513, 2478, 20.0, "hough")
+    assert _already(shorter, before)  # about 7 px off the first line
+    assert not _already(other, before)
