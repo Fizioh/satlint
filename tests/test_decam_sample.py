@@ -20,11 +20,24 @@ def test_the_query_asks_for_public_calibrated_decam_images_near_the_position():
     assert "release_date" in search and "md5sum" in body["outfields"]
 
 
-def test_search_drops_the_result_header_and_sorts_by_time(monkeypatch):
+def test_search_drops_the_result_header_sorts_by_time_and_keeps_one_file_per_exposure(monkeypatch):
     answer = [
         {"META": {"endpoint": "adv_search/find"}, "PARAMETERS": {}, "HEADER": {}},
-        {"md5sum": "b", "dateobs_center": "2025-05-02T01:00:00"},
-        {"md5sum": "a", "dateobs_center": "2025-04-03T01:00:00"},
+        {
+            "md5sum": "b",
+            "dateobs_center": "2025-05-02T01:00:00",
+            "archive_filename": "x_v1.fits.fz",
+        },
+        {
+            "md5sum": "a2",
+            "dateobs_center": "2025-04-03T01:00:00",
+            "archive_filename": "y_v1.fits.fz",
+        },
+        {
+            "md5sum": "a1",
+            "dateobs_center": "2025-04-03T01:00:00",
+            "archive_filename": "y_rm.fits.fz",
+        },
     ]
     requests = []
 
@@ -33,7 +46,8 @@ def test_search_drops_the_result_header_and_sorts_by_time(monkeypatch):
         return io.BytesIO(json.dumps(answer).encode())
 
     monkeypatch.setattr(decam_sample.urllib.request, "urlopen", fake_urlopen)
-    assert [r["md5sum"] for r in decam_sample.search(150.1, 2.2)] == ["a", "b"]
+    # Sorted by time, one file per exposure (the first by file name).
+    assert [r["md5sum"] for r in decam_sample.search(150.1, 2.2)] == ["a1", "b"]
     assert requests[0].full_url.endswith("/api/adv_search/find/?rectype=file&limit=200")
     assert json.loads(requests[0].data)["search"][0] == ["instrument", "decam"]
 

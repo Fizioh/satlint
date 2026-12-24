@@ -65,7 +65,12 @@ def search(ra: float, dec: float, start: str = DATE_START, end: str = DATE_END) 
         rows = json.load(response)
     # The first element describes the result (version, count); the rows follow.
     rows = [r for r in rows if isinstance(r, dict) and "md5sum" in r]
-    return sorted(rows, key=lambda r: r["dateobs_center"])
+    # One file per exposure: the archive keeps several processings of the same exposure
+    # (v1, rm, ...); the first by file name is kept.
+    first: dict[str, dict] = {}
+    for r in sorted(rows, key=lambda r: (r["dateobs_center"], r["archive_filename"])):
+        first.setdefault(r["dateobs_center"], r)
+    return list(first.values())
 
 
 def image_url(row: dict) -> str:
@@ -76,6 +81,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("results"))
     parser.add_argument("--per-position", type=int, default=1)
+    parser.add_argument("--start", default=DATE_START, help="first night (YYYY-MM-DD)")
+    parser.add_argument("--end", default=DATE_END, help="last night (YYYY-MM-DD)")
     parser.add_argument(
         "--list",
         action="store_true",
@@ -86,7 +93,8 @@ def main(argv=None) -> int:
     summary = []
     for ra, dec in POSITIONS:
         try:
-            rows = _retry(lambda ra=ra, dec=dec: search(ra, dec))[: args.per_position]
+            found = _retry(lambda ra=ra, dec=dec: search(ra, dec, args.start, args.end))
+            rows = found[: args.per_position]
         except (OSError, ValueError) as exc:
             summary.append({"position": f"{ra},{dec}", "error": f"search: {exc}"})
             continue
