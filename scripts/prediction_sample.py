@@ -335,6 +335,12 @@ def cutout(fits_path: Path, hdu: int, cand: dict, out: Path) -> None:
     plt.close(fig)
 
 
+def _download(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=900) as response:
+        return response.read()
+
+
 def run(images: Path, out: Path, part: str) -> int:
     k, n = (int(v) for v in part.split("/"))
     rows = list(csv.DictReader(images.open(), delimiter="\t"))
@@ -348,9 +354,7 @@ def run(images: Path, out: Path, part: str) -> int:
         fits_path = out / f"{name}.fits"
         entry = {"image": name}
         try:
-            request = urllib.request.Request(row["url"], headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(request, timeout=900) as response:
-                fits_path.write_bytes(response.read())
+            fits_path.write_bytes(_retry(lambda row=row: _download(row["url"])))
             entry.update(lint_one(fits_path, name, out, hdu=hdu if hdu else None))
             if "error" not in entry:
                 report = json.loads((out / f"{name}.json").read_text())
