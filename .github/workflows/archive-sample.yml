@@ -13,6 +13,10 @@ on:
       per_position:
         description: Images per sky position
         default: "1"
+      list_only:
+        description: DECam only, list the images without downloading them
+        type: boolean
+        default: false
       sample:
         description: Sample (ZTF night or twilight, or DECam)
         default: night
@@ -75,7 +79,8 @@ jobs:
       - name: Run satlint on DECam images
         run: |
           .venv/bin/python scripts/decam_sample.py --out results \
-            --per-position "${{ inputs.per_position || '1' }}" | tee run.log
+            --per-position "${{ inputs.per_position || '1' }}" \
+            ${{ inputs.list_only && '--list' || '' }} | tee run.log
           {
             echo "## satlint on real DECam images (smoke test, not a validation)"
             sed -n '/^| Image/,$p' run.log

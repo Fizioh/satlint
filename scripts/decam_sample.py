@@ -76,6 +76,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("results"))
     parser.add_argument("--per-position", type=int, default=1)
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="only list the images the sample would take, without downloading them",
+    )
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     summary = []
@@ -87,6 +92,9 @@ def main(argv=None) -> int:
             continue
         for row in rows:
             name = Path(row["archive_filename"]).name.removesuffix(".fits.fz")
+            if args.list:
+                print(f"{ra},{dec}\t{name}\t{row['md5sum']}\t{row['dateobs_center']}", flush=True)
+                continue
             name = f"{name}_hdu{CCD_HDU}"
             fits_path = args.out / f"{name}.fits"
             entry = {"position": f"{ra},{dec}", "image": name, "obsdate": row["dateobs_center"]}
@@ -103,6 +111,8 @@ def main(argv=None) -> int:
                 fits_path.unlink(missing_ok=True)  # the images are never kept
             summary.append(entry)
             print(json.dumps(entry), flush=True)
+    if args.list:
+        return 0 if not summary else 1  # summary holds only search errors here
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(to_markdown(summary))
     return 0 if any("error" not in e for e in summary) else 1
