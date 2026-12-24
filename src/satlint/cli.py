@@ -55,10 +55,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip the matched filter that looks for fainter trails along the predicted tracks",
     )
     lint.add_argument(
-        "--match-px",
+        "--match-arcsec",
         type=float,
         default=20.0,
-        help="largest distance across the track, in pixels, for a match (default: 20)",
+        help="largest distance across the track for a match, in arcseconds (default: 20)",
+    )
+    lint.add_argument(
+        "--match-px",
+        type=float,
+        help="the same tolerance in pixels, instead of --match-arcsec",
     )
     lint.add_argument(
         "--mask",
@@ -163,6 +168,7 @@ def _lint(args: argparse.Namespace) -> int:
             tracks,
             detector=args.detector,
             match_px=args.match_px,
+            match_arcsec=args.match_arcsec,
             guided=not args.no_guided,
         )
         if args.mask:

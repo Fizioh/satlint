@@ -14,6 +14,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Bench workflow runs the injection-recovery protocol, one job per image and brightness.
 - HST images: the observer is HST itself, followed with its own orbital elements.
 
+### Changed
+
+- `satlint lint` matches a streak with a track within 20 arcseconds across it by default
+  (`--match-arcsec`), converted with the image scale, instead of 20 pixels: the same
+  tolerance on the sky for ZTF, DECam and HST. `--match-px` still gives pixels.
+
 ### Fixed
 
 - Images whose WCS keeps lookup-table distortions in other extensions (HST `_flc` files)

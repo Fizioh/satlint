@@ -77,7 +77,8 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
 ```
 
 - A streak matches a prediction when it runs in the same direction and lies within
-  `--match-px` pixels (default 20) across the predicted track; it may start and end earlier
+  `--match-arcsec` arcseconds (default 20, converted with the image scale; `--match-px`
+  gives pixels instead) across the predicted track; it may start and end earlier
   or later along it, because that is where the error of public orbital elements goes.
 - Predicted tracks with no detected streak are listed as "not detected", with their
   illumination flag: a satellite in the Earth's shadow leaves no trail.
@@ -92,7 +93,7 @@ demo.fits: 2 streaks detected, 1 matched with a known object; 1 predicted (6 obj
   `pip install "satlint[mrt]"`).
 - Along each predicted track, a matched filter also looks for trails too faint for the
   detector: the image is averaged (median) along lines parallel to the track, for every
-  offset within `--match-px`, and the profile is filtered with the expected cross-section
+  offset within that tolerance, and the profile is filtered with the expected cross-section
   of a trail. A trail found this way is reported with the detector `matched-filter`.
   `--no-guided` turns it off.
 
