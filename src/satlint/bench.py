@@ -174,7 +174,7 @@ def run(
                     s
                     for s in found
                     if not on_line(s, trail, tol)
-                    and not any(_same(s, b) for b in before.get(name, []))
+                    and not any(_already(s, b) for b in before.get(name, []))
                 ]
                 rows.append(
                     {
@@ -191,10 +191,31 @@ def run(
     return rows
 
 
-def _same(a: Streak, b: Streak) -> bool:
-    return math.dist((a.x0, a.y0), (b.x0, b.y0)) + math.dist((a.x1, a.y1), (b.x1, b.y1)) < 20 or (
-        math.dist((a.x0, a.y0), (b.x1, b.y1)) + math.dist((a.x1, a.y1), (b.x0, b.y0)) < 20
-    )
+ALREADY_PX = 20.0  # a streak found again within 20 px across the line of the first one
+
+
+def _already(s: Streak, b: Streak, tol_px: float = ALREADY_PX) -> bool:
+    """Whether ``s`` is ``b`` found again, ``b`` being a streak found before any trail was
+    injected (step 2 of the protocol): ``s`` lies on the line of ``b``, or both its ends
+    are within ``tol_px`` of ``b`` itself.
+
+    A trail already in the image is often found again with other ends once a trail is
+    injected (shorter, or cut where the new trail crosses it), and a short artefact (the
+    edge of a star, a bleed) with another direction: it is still what was there before,
+    not a false positive.
+    """
+    if b.length_px == 0:
+        return False
+    if on_line(s, Trail(b.x0, b.y0, b.x1, b.y1, 0.0), tol_px):
+        return True
+    return all(_to_segment(x, y, b) <= tol_px for x, y in ((s.x0, s.y0), (s.x1, s.y1)))
+
+
+def _to_segment(x: float, y: float, b: Streak) -> float:
+    """Distance from a point to the segment ``b``."""
+    dx, dy = b.x1 - b.x0, b.y1 - b.y0
+    t = max(0.0, min(1.0, ((x - b.x0) * dx + (y - b.y0) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(x - (b.x0 + t * dx), y - (b.y0 + t * dy))
 
 
 def read_rows(path: Path) -> list[dict]:
