@@ -82,3 +82,41 @@ def test_measure_uses_only_the_candidates_kept_by_eye(tmp_path):
     table = prediction_sample.measure([tsv], [tmp_path])
     assert "### ztf (1 reference trails)" in table
     assert "| all | 1 | 4.0 / 4.0 / 4.0 | 1 | 0.0 / 0.0 / 0.0 |" in table
+
+
+def test_compare_counts_objects_inside_the_image_only(tmp_path):
+    import json
+
+    from astropy.wcs import WCS
+
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    w.wcs.crval = [10.0, 20.0]
+    w.wcs.crpix = [50.5, 50.5]
+    w.wcs.cdelt = [-1 / 3600, 1 / 3600]  # 100 x 100 px of 1 arcsec
+    report = {
+        "shape": [100, 100],
+        "site": {"lat_deg": 33.0, "lon_deg": -117.0, "height_m": 1700.0},
+        "exposure": {"start": "2025-01-01T00:00:00.000", "exptime_s": 30.0},
+        "tracks": [{"norad_id": 1}, {"norad_id": 2}],
+    }
+    (tmp_path / "img.json").write_text(json.dumps(report))
+    (tmp_path / "img.header.txt").write_text(w.to_header().tostring(sep="\n"))
+    asked = []
+
+    def fetch(url, params):
+        asked.append(params)
+        return {
+            "data": {
+                "satellites": {
+                    "A (1)": {"norad_id": 1, "positions": [{"ra": 10.0, "dec": 20.0}]},
+                    "C (3)": {"norad_id": 3, "positions": [{"ra": 10.0, "dec": 20.005}]},
+                    "D (4)": {"norad_id": 4, "positions": [{"ra": 10.0, "dec": 20.5}]},  # outside
+                }
+            }
+        }
+
+    table = prediction_sample.compare([tmp_path], fetch=fetch)
+    assert "| both | 1 |" in table and "| satlint only | 1 |" in table
+    assert "| SatChecker only | 1 |" in table and "Share predicted by both: 0.333" in table
+    assert asked[0]["duration"] == 30.0 and abs(asked[0]["ra"] - 10.0) < 1e-6
