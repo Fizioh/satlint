@@ -14,6 +14,8 @@ Three steps, each written to files so that the next one can be checked and rerun
 3. Candidates are then checked by eye on their cutouts, and the answer (yes or no) is
    written in the ``by_eye`` column of ``candidates.tsv``.
 4. ``measure``: the tables of the report, from the candidates kept by eye.
+5. ``compare``: the check against SatChecker's field-of-view service, on the same reports.
+       python scripts/prediction_sample.py compare results
        python scripts/prediction_sample.py measure results/candidates.tsv --reports results
 """
 
@@ -290,6 +292,96 @@ def _corridor(rows: list[dict]) -> list[str]:
     return lines
 
 
+SATCHECKER_FOV = "https://satchecker.cps.iau.org/fov/satellite-passes/"
+
+
+def satchecker_objects(report: dict, header_text: str, fetch=None) -> set[int]:
+    """The NORAD ids that SatChecker's field-of-view service puts inside the image during
+    the exposure, seen from the same site, from the same start time and for as long."""
+    import numpy as np
+    from astropy.io import fits
+    from astropy.time import Time
+    from astropy.wcs import WCS
+
+    wcs = WCS(fits.Header.fromstring(header_text, sep="\n")).celestial
+    ny, nx = report["shape"]
+    cra, cdec = (float(v) for v in wcs.pixel_to_world_values((nx - 1) / 2, (ny - 1) / 2))
+    cx, cy = wcs.pixel_to_world_values(np.array([-0.5, nx - 0.5]), np.array([-0.5, ny - 0.5]))
+    radius = max(_sep_deg(cra, cdec, float(x), float(y)) for x, y in zip(cx, cy, strict=True))
+    site, exposure = report["site"], report["exposure"]
+    params = {
+        "latitude": site["lat_deg"],
+        "longitude": site["lon_deg"],
+        "elevation": site["height_m"],
+        "start_time_jd": Time(exposure["start"], scale="utc").jd,
+        "duration": exposure["exptime_s"],
+        "ra": cra,
+        "dec": cdec,
+        "fov_radius": radius,
+        "group_by": "satellite",
+        "async": "False",
+    }
+    answer = (fetch or _fetch_json)(SATCHECKER_FOV, params)
+    inside = set()
+    for sat in answer.get("data", {}).get("satellites", {}).values():
+        ra = np.array([p["ra"] for p in sat["positions"]], dtype=float)
+        dec = np.array([p["dec"] for p in sat["positions"]], dtype=float)
+        x, y = wcs.world_to_pixel_values(ra, dec)
+        if np.any((x >= -0.5) & (x <= nx - 0.5) & (y >= -0.5) & (y <= ny - 0.5)):
+            inside.add(int(sat["norad_id"]))
+    return inside
+
+
+def _sep_deg(ra1, dec1, ra2, dec2) -> float:
+    r1, d1, r2, d2 = (math.radians(v) for v in (ra1, dec1, ra2, dec2))
+    h = math.sin((d2 - d1) / 2) ** 2 + math.cos(d1) * math.cos(d2) * math.sin((r2 - r1) / 2) ** 2
+    return math.degrees(2 * math.asin(math.sqrt(min(1.0, h))))
+
+
+def _fetch_json(url: str, params: dict) -> dict:
+    import urllib.parse
+
+    request = urllib.request.Request(
+        f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": USER_AGENT}
+    )
+    with urllib.request.urlopen(request, timeout=300) as response:
+        return json.load(response)
+
+
+def compare(reports_dirs: list[Path], fetch=None) -> str:
+    """The check of the protocol: objects predicted by satlint, by SatChecker, by both."""
+    both = only_satlint = only_satchecker = images = 0
+    for d in reports_dirs:
+        for path in sorted(d.glob("*.json")):
+            if path.name == "summary.json":
+                continue
+            report = json.loads(path.read_text())
+            header = path.with_suffix(".header.txt")
+            if not header.exists():
+                continue
+            mine = {t["norad_id"] for t in report["tracks"]}
+            theirs = _retry(lambda r=report, h=header: satchecker_objects(r, h.read_text(), fetch))
+            images += 1
+            both += len(mine & theirs)
+            only_satlint += len(mine - theirs)
+            only_satchecker += len(theirs - mine)
+    total = both + only_satlint + only_satchecker
+    share = f"{both / total:.3f}" if total else "-"
+    return "\n".join(
+        [
+            f"Images compared: {images}",
+            "",
+            "| Objects predicted by | Count |",
+            "| --- | --- |",
+            f"| both | {both} |",
+            f"| satlint only | {only_satlint} |",
+            f"| SatChecker only | {only_satchecker} |",
+            "",
+            f"Share predicted by both: {share} (expected at least 0.98).",
+        ]
+    )
+
+
 def cutout(fits_path: Path, hdu: int, cand: dict, out: Path) -> None:
     """A PNG of the streak with the predicted track drawn beside it (offset 30 px, so that
     the trail itself stays visible), for the check by eye."""
@@ -405,7 +497,12 @@ def main(argv=None) -> int:
     p.add_argument(
         "--reports", type=Path, nargs="+", required=True, help="folders of the JSON reports"
     )
+    p = sub.add_parser("compare")
+    p.add_argument("reports", type=Path, nargs="+", help="folders of the JSON reports of run")
     args = parser.parse_args(argv)
+    if args.command == "compare":
+        print(compare(args.reports))
+        return 0
     if args.command == "measure":
         print(measure(args.candidates, args.reports))
         return 0
