@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         # The images of the report in docs/validation/reports/, in its order.
-        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "ztf_20250405255174_000468_zr_c03_o_q2", "ztf_20250516238519_000671_zg_c03_o_q4", "ztf_20250406360289_000533_zg_c08_o_q3", "ztf_20250501439988_000545_zr_c05_o_q4", "c4d_240403_012523_ooi_g_v1", "c4d_240403_012656_ooi_r_v1", "c4d_240629_103115_ooi_g_v1", "c4d_240702_101521_ooi_g_v1", "c4d_240603_072226_ooi_r_v1"]' || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "c4d_240403_012523_ooi_g_v1"]') }}
+        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.images != '' && inputs.images || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "ztf_20250405255174_000468_zr_c03_o_q2", "ztf_20250516238519_000671_zg_c03_o_q4", "ztf_20250406360289_000533_zg_c08_o_q3", "ztf_20250501439988_000545_zr_c05_o_q4", "c4d_240403_012523_ooi_g_v1", "c4d_240403_012656_ooi_r_v1", "c4d_240629_103115_ooi_g_v1", "c4d_240702_101521_ooi_g_v1", "c4d_240603_072226_ooi_r_v1"]') || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "c4d_240403_012523_ooi_g_v1"]') }}
         peak: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["0.5", "1", "2", "4", "8"]' || '["4"]') }}
     steps:
       - uses: actions/checkout@v4
