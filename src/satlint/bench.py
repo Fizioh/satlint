@@ -174,7 +174,7 @@ def run(
                     s
                     for s in found
                     if not on_line(s, trail, tol)
-                    and not any(_same(s, b) for b in before.get(name, []))
+                    and not any(_already(s, b) for b in before.get(name, []))
                 ]
                 rows.append(
                     {
@@ -191,10 +191,17 @@ def run(
     return rows
 
 
-def _same(a: Streak, b: Streak) -> bool:
-    return math.dist((a.x0, a.y0), (b.x0, b.y0)) + math.dist((a.x1, a.y1), (b.x1, b.y1)) < 20 or (
-        math.dist((a.x0, a.y0), (b.x1, b.y1)) + math.dist((a.x1, a.y1), (b.x0, b.y0)) < 20
-    )
+ALREADY_PX = 20.0  # a streak found again within 20 px across the line of the first one
+
+
+def _already(s: Streak, b: Streak, tol_px: float = ALREADY_PX) -> bool:
+    """Whether ``s`` lies on the line of ``b``, a streak found before any trail was
+    injected (step 2 of the protocol). A trail already in the image is often found again
+    with other ends, shorter or longer, once another trail crosses the image: it is still
+    the same trail, not a false positive."""
+    if b.length_px == 0:
+        return False
+    return on_line(s, Trail(b.x0, b.y0, b.x1, b.y1, 0.0), tol_px)
 
 
 def read_rows(path: Path) -> list[dict]:
