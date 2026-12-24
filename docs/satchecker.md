@@ -16,8 +16,9 @@ documentation of SatChecker 1.9.0 and by calling the service.
 
 - Sources: Space-Track and CelesTrak, the CelesTrak supplemental elements included
   (operator data, such as SpaceX's). Space-Track is the default unless `data_source` is set.
-- History: from July 2019. Older exposures get no elements from SatChecker; satlint then
-  falls back to Space-Track (credentials needed).
+- History: the documentation says July 2019, but `tles-at-epoch` also answers for older
+  dates: on 2026-12-24 it returned elements for 2005-02-01 (an HST exposure). How complete
+  the old catalogues are is not documented.
 - Selection: the element set closest to the requested date, within 14 days, before or after
   unless `before_only` is set. SatChecker's own notes say elements are good for two weeks
   at most.
