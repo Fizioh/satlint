@@ -316,19 +316,37 @@ def satchecker_objects(report: dict, header_text: str, fetch=None) -> set[int]:
     # circle is widened by what it moves in a second, and the samples are joined below.
     radius += FAST_MARGIN_DEG
     site, exposure = report["site"], report["exposure"]
-    params = {
+    base = {
         "latitude": site["lat_deg"],
         "longitude": site["lon_deg"],
         "elevation": site["height_m"],
-        "start_time_jd": Time(exposure["start"], scale="utc").jd,
-        "duration": exposure["exptime_s"],
         "ra": cra,
         "dec": cdec,
         "fov_radius": radius,
         "group_by": "satellite",
         "async": "False",
     }
-    answer = (fetch or _fetch_json)(SATCHECKER_FOV, params)
+    start = Time(exposure["start"], scale="utc").jd
+    # SatChecker returns at most 1000 positions per request: the exposure is asked for in
+    # windows, each split again while its answer reaches that cap.
+    positions: dict[int, list[dict]] = {}
+    windows = [
+        (t, min(SATCHECKER_WINDOW_S, exposure["exptime_s"] - t))
+        for t in np.arange(0.0, exposure["exptime_s"], SATCHECKER_WINDOW_S)
+    ]
+    while windows:
+        t0, length = windows.pop(0)
+        params = {**base, "start_time_jd": start + t0 / 86400.0, "duration": length}
+        answer = (fetch or _fetch_json)(SATCHECKER_FOV, params)
+        data = answer.get("data", {})
+        if data.get("total_position_results", 0) >= SATCHECKER_CAP and length > 2:
+            windows[:0] = [(t0, length / 2), (t0 + length / 2, length / 2)]
+            continue
+        for sat in data.get("satellites", {}).values():
+            positions.setdefault(int(sat["norad_id"]), []).extend(sat["positions"])
+    answer = {
+        "data": {"satellites": {n: {"norad_id": n, "positions": p} for n, p in positions.items()}}
+    }
     inside = set()
     for sat in answer.get("data", {}).get("satellites", {}).values():
         ra = np.array([p["ra"] for p in sat["positions"]], dtype=float)
@@ -343,6 +361,8 @@ def satchecker_objects(report: dict, header_text: str, fetch=None) -> set[int]:
     return inside
 
 
+SATCHECKER_CAP = 1000  # positions per answer, as SatChecker documents
+SATCHECKER_WINDOW_S = 60.0
 FAST_MARGIN_DEG = 2.0  # more than a satellite in low orbit moves in a second, seen from the ground
 
 
