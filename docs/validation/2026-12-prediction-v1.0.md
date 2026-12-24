@@ -31,9 +31,11 @@ and date, the first science image of the 14 days that follow, quality flags clea
 pointing). Listed on 2026-12-24:
 [prediction-images-ztf.tsv](prediction-images-ztf.tsv) (136 images).
 
-**DECam.** 10 pointings (right ascension every 36 degrees, declination -10 and -40 degrees
-in turn) and 5 dates of 2025. For each, the first public `instcal` exposure of the 14 days
-that follow; first CCD only. List: TBD, made before the DECam images are run
+**DECam.** One night a week in 2025 (50 nights from 2025-01-06), whatever the pointing:
+the first public `instcal` exposure of each night; first CCD only. A grid of pointings like
+ZTF's was tried first and gave no image (DECam points at survey fields, so few exposures
+fall within 1 degree of an arbitrary point within 14 days); the rule was changed before any
+DECam image was listed or opened. List: TBD, made before the DECam images are run
 (`prediction-images-decam.tsv`).
 
 The protocol asked for 200 ZTF and 50 DECam images; the counts above are what the rule

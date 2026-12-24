@@ -40,7 +40,8 @@ def test_the_gate_drops_far_tilted_ambiguous_or_shadowed_predictions():
 
 def test_the_samples_are_fixed_by_pointing_and_date():
     assert len(prediction_sample.ZTF_POSITIONS) * len(prediction_sample.ZTF_DATES_JD) == 200
-    assert len(prediction_sample.DECAM_POSITIONS) * len(prediction_sample.DECAM_DATES) == 50
+    nights = prediction_sample.DECAM_NIGHTS
+    assert len(nights) == 50 and nights[0] == "2025-01-06" and nights[-1] == "2025-12-15"
 
 
 START, END = "2025-01-01T00:00:00.000", "2025-01-01T00:00:10.000"
