@@ -1,9 +1,11 @@
 # Validation report: injection-recovery bench, protocol v1.0
 
 - Date run: 2026-12-24
-- Commit: 59df4c07af72ceebcdd87da7d059b9ac4173f8fc
-- Run: <https://github.com/Fizioh/satlint/actions/runs/51580295986> (two jobs failed to
-  download their ZTF image and were run again in the same run, same commit)
+- Commit: d7d58eef6164cddc530373116e5ce7b73f1325b9
+- Run: <https://github.com/Fizioh/satlint/actions/runs/51616340286> (jobs that failed to
+  download their ZTF image were run again in the same run, same commit). An earlier run
+  of the same day, on 59df4c0, is superseded: its bench counted some trails already in the
+  images as false positives (see Error analysis).
 - Author: Yassine Benosmane
 - Status: Draft
 - Reproduce with: the Bench workflow (`.github/workflows/bench.yml`), run by hand with 200
@@ -77,7 +79,7 @@ All tables, per image, detector and brightness:
 | --- | --- | --- | --- |
 | The matched filter finds faint trails near their prediction | completeness at 1 sigma ≥ 0.8 on noise | 0.83 (95% interval 0.78-0.88) | yes |
 | It adds recoveries the blind detectors miss | completeness at 1 sigma above `hough` and `mrt`, intervals apart | 0.83 (0.78-0.88) against `hough` 0.00 (0.00-0.02) and `mrt` 0.48 (0.41-0.55) | yes |
-| No detector floods the catalogue | false positives per trial ≤ 0.05 at every brightness, on every image | matched filter: at most 0.01; `mrt`: at most 0.04; `hough`: up to 1.17 (on 9 of the 10 real images it exceeds 0.05) | yes for the matched filter and `mrt`, **no for `hough`** |
+| No detector floods the catalogue | false positives per trial ≤ 0.05 at every brightness, on every image | matched filter: at most 0.01; `mrt`: at most 0.04; `hough`: up to 0.80 (on 8 of the 10 real images it exceeds 0.05) | yes for the matched filter and `mrt`, **no for `hough`** |
 
 What can be said from this report: along a predicted track, the matched filter finds trails
 as faint as 1 sigma at peak on noise, which neither blind detector does, and adds almost no
@@ -87,8 +89,15 @@ false streak. What cannot: that `hough` keeps the catalogue clean on real images
 
 - **`hough` false positives.** On real images they come from chains of stars or galaxies
   longer than 150 px and from the edges of bright stars. They are highest on the M31 field
-  (about 1.1 per trial). A fix of the same day (short chains) is in this commit; before it,
-  the same images gave up to 13.9.
+  (up to 0.80 per trial). A fix of the same day (short chains) is in this commit; before
+  it, the same images gave up to 13.9. `hough` is randomised: injecting a trail changes
+  what it samples, so it also reports features of the image it had not reported before.
+- **The bench itself, fixed before this run.** Step 2 sets aside what each detector finds
+  before injection. The bench first recognised those streaks only by their ends; a real
+  trail found again shorter, or a short artefact found again in another direction, was
+  counted as a false positive. Now a streak on the line of one found before, or with both
+  ends within 20 px of it, is set aside (#49, #50). On the M31 field, `hough` went from
+  1.17 to 0.80 false positives per trial at worst.
 - **`hough` on the M31 field.** Its completeness at 1 sigma is 0.89 there and near 0
   everywhere else. The brightness of injected trails is set from the noise of the whole
   image (sigma-clipped standard deviation), which the galaxy raises: a "1 sigma" trail is
