@@ -28,6 +28,7 @@ import math
 import sys
 import time
 import urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 
 import decam_sample
@@ -39,10 +40,10 @@ from ztf_sample import USER_AGENT, _retry, lint_one
 # follow (quality flags clear). At most 200 images.
 ZTF_POSITIONS = [(18.0 * k, 10.0 if k % 2 == 0 else 40.0) for k in range(20)]
 ZTF_DATES_JD = [2460690.5 + 36.5 * i for i in range(10)]  # from 2025-01-15
-# DECam: 10 pointings and 5 dates, the first public instcal exposure of the 14 days that
-# follow. At most 50 images.
-DECAM_POSITIONS = [(36.0 * k, -10.0 if k % 2 == 0 else -40.0) for k in range(10)]
-DECAM_DATES = ["2025-02-01", "2025-04-15", "2025-06-27", "2025-09-08", "2025-11-20"]
+# DECam: one night a week in 2025 (50 nights from 2025-01-06), whatever the pointing: the
+# first public instcal exposure of each night. DECam points at survey fields, so a grid of
+# pointings finds almost nothing (tried on 2026-12-24: 0 images for 10 pointings x 5 dates).
+DECAM_NIGHTS = [(date(2025, 1, 6) + timedelta(days=7 * i)).isoformat() for i in range(50)]
 WINDOW_DAYS = 14
 
 GATE_ACROSS_PX = 200.0
@@ -95,33 +96,27 @@ def list_ztf() -> list[dict]:
 
 
 def list_decam() -> list[dict]:
-    from datetime import date, timedelta
+    from concurrent.futures import ThreadPoolExecutor
 
-    rows = []
-    for ra, dec in DECAM_POSITIONS:
-        for start in DECAM_DATES:
-            end = (date.fromisoformat(start) + timedelta(days=WINDOW_DAYS)).isoformat()
-            found = _retry(
-                lambda ra=ra, dec=dec, start=start, end=end: decam_sample.search(
-                    ra, dec, start, end
-                )
-            )
-            if not found:
-                continue
-            row = found[0]
-            rows.append(
-                {
-                    "archive": "decam",
-                    "ra": ra,
-                    "dec": dec,
-                    "window_start": start,
-                    "image": Path(row["archive_filename"]).name.removesuffix(".fits.fz"),
-                    "url": decam_sample.image_url(row),
-                    "obsdate": row["dateobs_center"],
-                }
-            )
-            print(rows[-1]["image"], flush=True)
-    return rows
+    def first(night):
+        found = _retry(lambda: decam_sample.search(None, None, night, night))
+        if not found:
+            return None
+        row = found[0]
+        name = Path(row["archive_filename"]).name.removesuffix(".fits.fz")
+        print(name, flush=True)
+        return {
+            "archive": "decam",
+            "ra": row["ra_center"],
+            "dec": row["dec_center"],
+            "window_start": night,
+            "image": name,
+            "url": decam_sample.image_url(row),
+            "obsdate": row["dateobs_center"],
+        }
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return [r for r in pool.map(first, DECAM_NIGHTS) if r is not None]
 
 
 def candidates(report: dict) -> list[dict]:

@@ -55,3 +55,10 @@ def test_search_drops_the_result_header_sorts_by_time_and_keeps_one_file_per_exp
 def test_only_the_primary_header_and_the_first_ccd_are_downloaded():
     url = decam_sample.image_url({"md5sum": "0123abcd"})
     assert url == "https://astroarchive.noirlab.edu/api/retrieve/0123abcd/?hdus=0,1"
+
+
+def test_the_query_can_leave_the_position_open():
+    search = {
+        f[0]: f[1:] for f in decam_sample.query(None, None, "2025-01-06", "2025-01-06")["search"]
+    }
+    assert "ra_center" not in search and search["caldat"] == ["2025-01-06", "2025-01-06"]

@@ -37,25 +37,27 @@ FIELDS = ["md5sum", "archive_filename", "dateobs_center", "ra_center", "dec_cent
 CCD_HDU = 1  # the first CCD extension; HDU 0 holds the time and the telescope
 
 
-def query(ra: float, dec: float, start: str = DATE_START, end: str = DATE_END) -> dict:
-    """The JSON body of the archive search for one position."""
-    return {
-        "outfields": FIELDS,
-        "search": [
-            ["instrument", "decam"],
-            ["proc_type", "instcal"],
-            ["prod_type", "image"],
-            ["obs_type", "object"],
-            ["caldat", start, end],
-            ["ra_center", ra - 1.0, ra + 1.0],
-            ["dec_center", dec - 1.0, dec + 1.0],
-            # Public only: nothing still under its proprietary period.
-            ["release_date", "2000-01-01", time.strftime("%Y-%m-%d")],
-        ],
-    }
+def query(
+    ra: float | None, dec: float | None, start: str = DATE_START, end: str = DATE_END
+) -> dict:
+    """The JSON body of the archive search for one position (or any position, if None)."""
+    search = [
+        ["instrument", "decam"],
+        ["proc_type", "instcal"],
+        ["prod_type", "image"],
+        ["obs_type", "object"],
+        ["caldat", start, end],
+    ]
+    if ra is not None and dec is not None:
+        search += [["ra_center", ra - 1.0, ra + 1.0], ["dec_center", dec - 1.0, dec + 1.0]]
+    # Public only: nothing still under its proprietary period.
+    search.append(["release_date", "2000-01-01", time.strftime("%Y-%m-%d")])
+    return {"outfields": FIELDS, "search": search}
 
 
-def search(ra: float, dec: float, start: str = DATE_START, end: str = DATE_END) -> list[dict]:
+def search(
+    ra: float | None, dec: float | None, start: str = DATE_START, end: str = DATE_END
+) -> list[dict]:
     request = urllib.request.Request(
         f"{ARCHIVE}/api/adv_search/find/?rectype=file&limit=200",
         data=json.dumps(query(ra, dec, start, end)).encode(),
