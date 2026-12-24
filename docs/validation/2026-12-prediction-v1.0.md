@@ -1,7 +1,10 @@
-# Validation report: prediction of satellite trails, protocol v1.0
+# Validation report: prediction of satellite trails, protocol v1.0 and v1.1
 
-- Date run: TBD
-- Commit: TBD (the commit of the Prediction sample workflow run)
+- Date run: 2026-12-24
+- Commits: ZTF on b266ab1 (run on a machine of the author's, satlint installed from that
+  commit, 2 parts; 6 images whose orbital elements failed on SatChecker outages run again
+  the same day); DECam on 2cfbe4d (protocol 1.1) in
+  <https://github.com/Fizioh/satlint/actions/runs/51606395397>
 - Author: Yassine Benosmane
 - Status: Draft
 - Reproduce with: `scripts/prediction_sample.py` (steps `list` and `run`), or the
@@ -11,13 +14,15 @@
 
 How far is the real trail from the track `satlint predict` gives, across it and along it,
 and how does that distance grow with the age of the orbital elements? The claims and
-their thresholds are those of [the protocol](prediction-protocol.md), version 1.0, fixed
-on 2026-12-14.
+their thresholds are those of [the protocol](prediction-protocol.md): version 1.0, fixed
+on 2026-12-14, and version 1.1, accepted on 2026-12-24 during this run.
 
 ## Protocol
 
-[prediction-protocol.md](prediction-protocol.md), version 1.0. Nothing in it is changed by
-this report.
+[prediction-protocol.md](prediction-protocol.md). Version 1.1 differs from 1.0 only by the
+gate of the reference trails (200″ across the track instead of 200 px), because the DECam
+run showed that 200 px is only 53″ there. Results are given for both versions; on ZTF
+(about 1″ per pixel) they select the same candidates.
 
 ## Data
 
@@ -56,8 +61,9 @@ eye on its cutout, and kept or rejected.
 
 | | ZTF | DECam |
 | --- | --- | --- |
-| Images run | TBD | TBD |
-| Candidates (gate) | TBD | TBD |
+| Images run | 136 | 36 |
+| Candidates, protocol 1.0 gate (200 px) | 16 | 0 |
+| Candidates, protocol 1.1 gate (200″) | 16 | 3 (three pieces of one STARLINK-34189 trail) |
 | Kept by eye | TBD | TBD |
 | Rejected by eye | TBD | TBD |
 
@@ -69,7 +75,7 @@ TBD.
 | --- | --- | --- | --- |
 | Predictions follow the real trail across the track | median cross-track offset ≤ 10 arcsec, elements < 2 days old | TBD | TBD |
 | The corridor means what it says | coverage ≥ 90% on the held-out half | TBD | TBD |
-| Check: objects predicted by both satlint and SatChecker | expected ≥ 98% | TBD | — |
+| Check: objects predicted by both satlint and SatChecker | expected ≥ 98% | ZTF: 30 of 30 objects, on 136 images (100%); DECam: TBD | — |
 
 ## Error analysis
 
