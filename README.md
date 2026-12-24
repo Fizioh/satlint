@@ -138,6 +138,10 @@ orbital elements: geometric directions (no annual aberration correction, up to a
 arcseconds), a cylindrical Earth shadow for the illumination flag, and the exposure taken as
 one continuous interval.
 
+How the detectors compare with acstools, Rubin's `MaskStreaksTask` and ASTA, and why
+satlint uses only the first: [docs/detectors.md](docs/detectors.md). What satlint takes
+from SatChecker: [docs/satchecker.md](docs/satchecker.md).
+
 Streak detectors share one interface: a function that takes the image as an array and
 returns the streaks found, as segments in pixels with a signal-to-noise ratio. satlint ships
 two: `hough` (`pip install "satlint[hough]"`) and `mrt`, the modified Radon transform of
