@@ -42,10 +42,33 @@ def predict_image(
     return exposure, elements, predict(exposure, elements, step_s=step_s)
 
 
+MATCH_ARCSEC = 20.0  # default largest distance across a track for a match
+
+
+def match_tolerance_px(exposure, match_arcsec: float = MATCH_ARCSEC) -> float:
+    """``match_arcsec`` in the pixels of the image (mean pixel scale of its WCS)."""
+    from astropy.wcs.utils import proj_plane_pixel_scales
+
+    scale_arcsec = float(proj_plane_pixel_scales(exposure.wcs).mean() * 3600.0)
+    return match_arcsec / scale_arcsec
+
+
 def lint_image(
-    exposure, tracks, *, detector: str = "hough", match_px: float = 20.0, guided: bool = True
+    exposure,
+    tracks,
+    *,
+    detector: str = "hough",
+    match_px: float | None = None,
+    match_arcsec: float = MATCH_ARCSEC,
+    guided: bool = True,
 ):
-    """The image data, the streaks found and their matches with the predicted tracks."""
+    """The image data, the streaks found and their matches with the predicted tracks.
+
+    A streak matches a track within ``match_arcsec`` across it, converted to pixels with
+    the image scale, unless ``match_px`` gives the tolerance in pixels directly.
+    """
+    if match_px is None:
+        match_px = match_tolerance_px(exposure, match_arcsec)
     import numpy as np
     from astropy.io import fits
 

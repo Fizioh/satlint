@@ -118,10 +118,14 @@ def create_server(root: str | Path = ".") -> MCPServer:
         detector: Annotated[
             str, Field(description="Streak detector: 'hough' (default) or 'mrt' (slower).")
         ] = "hough",
-        match_px: Annotated[
+        match_arcsec: Annotated[
             float,
-            Field(gt=0, le=500, description="Largest distance across a track for a match, px."),
+            Field(gt=0, le=600, description="Largest distance across a track for a match, arcsec."),
         ] = 20.0,
+        match_px: Annotated[
+            float | None,
+            Field(gt=0, le=2000, description="The same tolerance in pixels, instead of arcsec."),
+        ] = None,
     ) -> dict[str, Any]:
         """Detect the streaks in a FITS image and match them with the predicted satellites.
 
@@ -137,7 +141,14 @@ def create_server(root: str | Path = ".") -> MCPServer:
             site=site,
             elements_file=inside(elements_file),
         )
-        _, _, matches = call(run.lint_image, exposure, tracks, detector=detector, match_px=match_px)
+        _, _, matches = call(
+            run.lint_image,
+            exposure,
+            tracks,
+            detector=detector,
+            match_px=match_px,
+            match_arcsec=match_arcsec,
+        )
         return run.lint_report(exposure, len(elements), tracks, matches, detector)
 
     return server
