@@ -14,10 +14,11 @@ It is built for observatories, survey teams, amateur astronomers and researchers
 the impact of satellite constellations on the night sky. It uses only public orbital
 elements and public archive images.
 
-> **Status: pre-alpha, not yet validated on real images.** `satlint predict` lists the
-> satellites expected to cross an image and their tracks in pixels; `satlint lint` detects the
-> streaks and matches them with those predictions. Both are tested on synthetic images and
-> orbits only; no accuracy figure is published until a validation report backs it (see
+> **Status: pre-alpha, validation under way.** `satlint predict` lists the satellites
+> expected to cross an image and their tracks in pixels; `satlint lint` detects the streaks
+> and matches them with those predictions. Both are tested on synthetic images and orbits,
+> and run on samples of real ZTF, DECam and HST images; the two validation reports are in
+> draft. No accuracy figure is published until a report backs it (see
 > [Measuring accuracy](#measuring-accuracy)).
 
 ## Commands and MCP tools
@@ -281,7 +282,7 @@ validation report uses them.
 - Crowded fields and bright nebulae still give false streaks: short chains of stars or
   galaxies, filaments, the halos of the brightest stars. They are reported as unmatched.
 - No uncertainty corridor yet: a track is the nominal position from the elements.
-- No space-based observatories (HST) yet.
+- HST is the only telescope in orbit satlint knows.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
 - No radio frequency interference analysis (planned for a later phase).
 - No hosted service: everything runs locally.
@@ -317,9 +318,9 @@ Hugging Face, MCP server.
 | [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | used by `satlint.sources`, cached locally |
 | [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | used by `satlint.sources`, cached locally |
 | [Space-Track.org](https://www.space-track.org) | last fallback for current orbital elements (free account, credentials from the environment only) | used by `satlint.sources`, cached locally |
-| [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | `scripts/ztf_sample.py` runs satlint on a small sample (`night` or `twilight`, chosen by position and time only) in the Archive sample workflow; reference trails planned |
-| [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | planned |
-| [DECam](https://astroarchive.noirlab.edu) (NOIRLab) | deep ground-based images | planned |
+| [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | `scripts/ztf_sample.py` runs satlint on a small sample (`night` or `twilight`, chosen by position and time only) in the Archive sample workflow; reference trails from `scripts/prediction_sample.py` |
+| [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | `_flc` files read, seen from HST; tried on one image |
+| [DECam](https://astroarchive.noirlab.edu) (NOIRLab) | deep ground-based images | `scripts/decam_sample.py` (first CCD of public `instcal` images) in the Archive sample workflow; in the injection-recovery and prediction samples |
 
 Downloaded data is never committed to this repository. Each source's licence, required
 attribution and usage limits are listed in [DATA_LICENSES.md](DATA_LICENSES.md).
