@@ -1,6 +1,7 @@
 name: Archive sample
 
-# Downloads a small sample of real ZTF science images from IRSA, runs satlint on them and
+# Downloads a small sample of real ZTF science images from IRSA, or DECam images from the
+# NOIRLab Astro Data Archive, runs satlint on them and
 # keeps only the results (JSON reports, PNG overlays, streak catalogues) as a workflow
 # artifact. The images themselves are deleted after each run of satlint. Runs by hand and
 # on pull requests that change it. The numbers it prints are a smoke test of satlint on
@@ -12,21 +13,33 @@ on:
       per_position:
         description: Images per sky position
         default: "1"
+      decam_start:
+        description: DECam only, first night (YYYY-MM-DD)
+        default: "2025-04-01"
+      decam_end:
+        description: DECam only, last night (YYYY-MM-DD)
+        default: "2025-12-31"
+      list_only:
+        description: DECam only, list the images without downloading them
+        type: boolean
+        default: false
       sample:
-        description: Sample (night or twilight)
+        description: Sample (ZTF night or twilight, or DECam)
         default: night
         type: choice
-        options: [night, twilight]
+        options: [night, twilight, decam]
   pull_request:
     paths:
       - .github/workflows/archive-sample.yml
       - scripts/ztf_sample.py
+      - scripts/decam_sample.py
 
 permissions:
   contents: read
 
 jobs:
   ztf:
+    if: github.event_name != 'workflow_dispatch' || inputs.sample != 'decam'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -55,5 +68,35 @@ jobs:
         if: always()
         with:
           name: ztf-${{ matrix.sample }}-results
+          path: results/
+          retention-days: 14
+
+  decam:
+    if: github.event_name != 'workflow_dispatch' || inputs.sample == 'decam'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv --python 3.13
+          uv pip install -e ".[dev]"
+      - name: Run satlint on DECam images
+        run: |
+          .venv/bin/python scripts/decam_sample.py --out results \
+            --per-position "${{ inputs.per_position || '1' }}" \
+            --start "${{ inputs.decam_start || '2025-04-01' }}" --end "${{ inputs.decam_end || '2025-12-31' }}" \
+            ${{ inputs.list_only && '--list' || '' }} | tee run.log
+          {
+            echo "## satlint on real DECam images (smoke test, not a validation)"
+            sed -n '/^| Image/,$p' run.log
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          PATH: ${{ github.workspace }}/.venv/bin:/usr/bin:/bin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: decam-results
           path: results/
           retention-days: 14

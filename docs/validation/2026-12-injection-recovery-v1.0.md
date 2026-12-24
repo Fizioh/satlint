@@ -40,13 +40,30 @@ tests of the Archive sample workflow are left out on purpose: they had been look
 
 The position 83.8, -5.4 had no image in that period and was skipped by the rule.
 
-**DECam (5 images, NOIRLab):** not yet listed. satlint cannot download DECam images yet;
-they will be listed here before they are run. Until then, the claim "on every image" is
-tested on the noise and ZTF images only, and this report says so.
+**DECam (5 images, NOIRLab Astro Data Archive).** Rule, fixed before any of them was
+opened: for each sky position of `scripts/decam_sample.py`, in its order, the first two
+public exposures calibrated by the Community Pipeline (`instcal`), centre within 1 degree,
+taken from 2024-04-01 to 2024-12-31, one file per exposure; the first five. Only the first
+CCD (HDU 1) is used. The list was made on 2026-12-24 with `--list`, which downloads nothing.
+The images of 2025 used in the smoke test of the Archive sample workflow are left out on
+purpose. The DECam CCD headers give `SATURATE` equal to the level of amplifier A
+(`SATURATA`); amplifier B (`SATURATB`) saturates a little lower, so some saturated pixels of
+that half of the CCD are below `SATURATE`.
+
+| # | Position (RA, Dec) | Image (archive file id) | Date (UTC) |
+| --- | --- | --- | --- |
+| 6 | 150.1, 2.2 | c4d_240403_012523_ooi_g_v1 (a199823dad4e6f3ab470296dbcff4027) | 2024-04-03 01:25:53 |
+| 7 | 150.1, 2.2 | c4d_240403_012656_ooi_r_v1 (32f1c1e070a719106cccf1ba3d62da8a) | 2024-04-03 01:27:40 |
+| 8 | 53.1, -27.8 | c4d_240629_103115_ooi_g_v1 (bdf35248aea2c044afccc589988171b9) | 2024-06-29 10:31:55 |
+| 9 | 53.1, -27.8 | c4d_240702_101521_ooi_g_v1 (0dd4db737d367c860a2f07eb7c9c8dc3) | 2024-07-02 10:16:01 |
+| 10 | 330.0, -20.0 | c4d_240603_072226_ooi_r_v1 (b4de0a8b384e0a54a3c4a9e64f2aeb74) | 2024-06-03 07:23:11 |
+
+The positions 180.0, -30.0 and 240.0, -10.0 had no image in that period.
 
 | Source | Access date | Licence |
 | --- | --- | --- |
 | ZTF science images, IRSA | 2026-12-21 | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
+| DECam images, NOIRLab Astro Data Archive | 2026-12-24 | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
 
 ## Results
 
@@ -64,7 +81,7 @@ TBD.
 
 ## Limitations
 
-Those of the protocol, plus: no DECam images yet.
+Those of the protocol, plus: one CCD per DECam image, and the saturation level of amplifier A only for DECam.
 
 ## Changes since the previous report
 
