@@ -1,9 +1,16 @@
 # Protocol: prediction of satellite trails in archive images
 
-- **Version:** 1.0
-- **Status:** Fixed on 2026-12-14 by the maintainer, before any measurement. The
-  measurement script is written after this date; until its report is published, no
-  prediction accuracy is claimed.
+- **Version:** 1.1 (proposed on 2026-12-24, not yet accepted by the maintainer)
+- **Status:** Version 1.0 was fixed on 2026-12-14 by the maintainer, before any
+  measurement. The measurement script is written after this date; until its report is
+  published, no prediction accuracy is claimed.
+- **Changes in 1.1:** the gate of the reference trails is 200 arcseconds across the
+  predicted track instead of 200 pixels; nothing else changes. Reason: in pixels, the gate
+  depends on the camera (200 px is 200″ on ZTF but 53″ on DECam). In the run of
+  2026-12-24, a DECam exposure showed a trail in the direction of its prediction
+  (STARLINK-34189) about 88″ across it: version 1.0 cannot take it as a reference trail.
+  On ZTF (about 1″ per pixel) the two versions give the same gate. Results are published
+  for both versions (`prediction_sample.py --protocol 1.0` or `1.1`).
 - **Rule:** once dated, this protocol is fixed. A change after a run is a new version of
   this file, with its date and the reason, and results are published for every version,
   including disappointing ones.
@@ -22,7 +29,7 @@ The answer sets the width of the uncertainty corridor drawn around each predicte
 1. **Real trails in archive images**, the primary reference. A trail's position in the
    image comes from the pixels, not from orbital elements. Its identity, though, comes
    from the prediction: a detected streak, checked by eye on the image, is kept only when
-   one predicted satellite lies within 200 px across it with the same direction
+   one predicted satellite lies within 200″ (version 1.0: 200 px) across it with the same direction
    (2 degrees) and no other prediction does. This gate removes the largest errors, so
    the offsets and the corridor coverage measured on these trails are **optimistic**.
    The report states the number of checked streaks rejected by the gate, next to the
@@ -86,7 +93,7 @@ per-trail CSV, the tables above, and the single command that reproduces them.
 ## Limitations
 
 - Trails are identified with the prediction itself (see References): errors beyond
-  200 px across the track are not measured.
+  200″ (version 1.0: 200 px) across the track are not measured.
 - Only trails bright enough to be detected and checked by eye enter the reference, which
   favours bright, low satellites.
 - The along-track offset is measured only when both ends of the trail are in the image.

@@ -121,3 +121,12 @@ def test_compare_counts_objects_inside_the_image_only(tmp_path):
     assert "| both | 1 |" in table and "| satlint only | 1 |" in table
     assert "| SatChecker only | 1 |" in table and "Share predicted by both: 0.333" in table
     assert asked[0]["duration"] == 30.0 and abs(asked[0]["ra"] - 10.0) < 1e-6
+
+
+def test_protocol_1_1_puts_the_gate_on_the_sky():
+    assert prediction_sample.gate_px("1.0", 0.263) == 200.0
+    assert abs(prediction_sample.gate_px("1.1", 0.263) - 200.0 / 0.263) < 1e-9  # DECam
+    s = streak(100, 340, 900, 340)  # 340 px from the track: about 89 arcsec on DECam
+    report = {"tracks": [track(1, 0, 0, 1000, 0)], "streaks": [s]}
+    assert prediction_sample.candidates(report, prediction_sample.gate_px("1.0", 0.263)) == []
+    assert len(prediction_sample.candidates(report, prediction_sample.gate_px("1.1", 0.263))) == 1

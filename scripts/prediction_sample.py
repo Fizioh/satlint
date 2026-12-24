@@ -46,7 +46,9 @@ ZTF_DATES_JD = [2460690.5 + 36.5 * i for i in range(10)]  # from 2025-01-15
 DECAM_NIGHTS = [(date(2025, 1, 6) + timedelta(days=7 * i)).isoformat() for i in range(50)]
 WINDOW_DAYS = 14
 
-GATE_ACROSS_PX = 200.0
+GATE_ACROSS_PX = 200.0  # protocol 1.0
+GATE_ACROSS_ARCSEC = 200.0  # protocol 1.1: the same gate on the sky, whatever the camera
+PROTOCOLS = ("1.0", "1.1")
 GATE_ANGLE_DEG = 2.0
 FIELDS = ["archive", "ra", "dec", "window_start", "image", "url", "obsdate"]
 CANDIDATE_FIELDS = [
@@ -119,18 +121,23 @@ def list_decam() -> list[dict]:
         return [r for r in pool.map(first, DECAM_NIGHTS) if r is not None]
 
 
-def candidates(report: dict) -> list[dict]:
+def gate_px(protocol: str, scale_arcsec: float) -> float:
+    """The largest distance across a track for a candidate, in pixels of the image."""
+    return GATE_ACROSS_PX if protocol == "1.0" else GATE_ACROSS_ARCSEC / scale_arcsec
+
+
+def candidates(report: dict, across_px: float = GATE_ACROSS_PX) -> list[dict]:
     """The detected streaks with exactly one sunlit prediction near them (the gate)."""
     out = []
     tracks = [t for t in report["tracks"] if t["sunlit"]]
     for s in report["streaks"]:
-        near = [t for t in tracks if _near(s, t)]
+        near = [t for t in tracks if _near(s, t, across_px)]
         if len(near) == 1:
             out.append({"streak": s, "track": near[0]})
     return out
 
 
-def _near(s: dict, t: dict) -> bool:
+def _near(s: dict, t: dict, across_px: float = GATE_ACROSS_PX) -> bool:
     first, last = t["segments"][0], t["segments"][-1]
     tx0, ty0, tx1, ty1 = first["x0"], first["y0"], last["x1"], last["y1"]
     length = math.hypot(tx1 - tx0, ty1 - ty0)
@@ -143,7 +150,7 @@ def _near(s: dict, t: dict) -> bool:
     if min(d, 180.0 - d) > GATE_ANGLE_DEG:
         return False
     return all(
-        abs((x - tx0) * uy - (y - ty0) * ux) <= GATE_ACROSS_PX
+        abs((x - tx0) * uy - (y - ty0) * ux) <= across_px
         for x, y in ((s["x0"], s["y0"]), (s["x1"], s["y1"]))
     )
 
@@ -196,7 +203,7 @@ def offsets(report: dict, cand: dict) -> dict:
     }
 
 
-def measure(candidate_files: list[Path], reports_dirs: list[Path]) -> str:
+def measure(candidate_files: list[Path], reports_dirs: list[Path], protocol: str = "1.0") -> str:
     """The tables of the report, from the candidates kept by eye."""
     import numpy as np
 
@@ -210,7 +217,8 @@ def measure(candidate_files: list[Path], reports_dirs: list[Path]) -> str:
                 for d in reports_dirs
                 if (d / f"{c['image']}.json").exists()
             )
-            cand = candidates(report)[int(c["candidate"])]
+            across = gate_px(protocol, float(c["scale_arcsec"]))
+            cand = candidates(report, across)[int(c["candidate"])]
             o = offsets(report, cand)
             scale = float(c["scale_arcsec"])
             rows.append(
@@ -428,7 +436,7 @@ def _download(url: str) -> bytes:
         return response.read()
 
 
-def run(images: Path, out: Path, part: str) -> int:
+def run(images: Path, out: Path, part: str, protocol: str = "1.0") -> int:
     k, n = (int(v) for v in part.split("/"))
     rows = list(csv.DictReader(images.open(), delimiter="\t"))
     rows = rows[k - 1 :: n]  # one image in n, so every part spreads over dates and sky
@@ -446,7 +454,7 @@ def run(images: Path, out: Path, part: str) -> int:
             if "error" not in entry:
                 report = json.loads((out / f"{name}.json").read_text())
                 scale = pixel_scale_arcsec(fits_path, hdu)
-                for i, cand in enumerate(candidates(report)):
+                for i, cand in enumerate(candidates(report, gate_px(protocol, scale))):
                     png = out / f"{name}_candidate{i}.png"
                     cutout(fits_path, hdu, cand, png)
                     t = cand["track"]
@@ -487,11 +495,13 @@ def main(argv=None) -> int:
     p.add_argument("images", type=Path)
     p.add_argument("--out", type=Path, default=Path("results"))
     p.add_argument("--part", default="1/1", help="k/n: run one image in n, starting at the k-th")
+    p.add_argument("--protocol", choices=PROTOCOLS, default="1.0", help="version of the gate")
     p = sub.add_parser("measure")
     p.add_argument("candidates", type=Path, nargs="+", help="candidates.tsv files, by_eye filled")
     p.add_argument(
         "--reports", type=Path, nargs="+", required=True, help="folders of the JSON reports"
     )
+    p.add_argument("--protocol", choices=PROTOCOLS, default="1.0", help="version of the gate")
     p = sub.add_parser("compare")
     p.add_argument("reports", type=Path, nargs="+", help="folders of the JSON reports of run")
     args = parser.parse_args(argv)
@@ -499,7 +509,7 @@ def main(argv=None) -> int:
         print(compare(args.reports))
         return 0
     if args.command == "measure":
-        print(measure(args.candidates, args.reports))
+        print(measure(args.candidates, args.reports, args.protocol))
         return 0
     if args.command == "list":
         rows = list_ztf() if args.archive == "ztf" else list_decam()
@@ -509,7 +519,7 @@ def main(argv=None) -> int:
             writer.writerows(rows)
         print(f"{len(rows)} images listed on {time.strftime('%Y-%m-%d')}")
         return 0
-    return run(args.images, args.out, args.part)
+    return run(args.images, args.out, args.part, args.protocol)
 
 
 if __name__ == "__main__":
