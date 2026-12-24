@@ -136,3 +136,30 @@ def test_protocol_1_1_puts_the_gate_on_the_sky():
     report = {"tracks": [track(1, 0, 0, 1000, 0)], "streaks": [s]}
     assert prediction_sample.candidates(report, prediction_sample.gate_px("1.0", 0.263)) == []
     assert len(prediction_sample.candidates(report, prediction_sample.gate_px("1.1", 0.263))) == 1
+
+
+def test_compare_asks_in_windows_and_splits_a_capped_answer(tmp_path):
+    from astropy.wcs import WCS
+
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    w.wcs.crval = [10.0, 20.0]
+    w.wcs.crpix = [50.5, 50.5]
+    w.wcs.cdelt = [-1 / 3600, 1 / 3600]
+    report = {
+        "shape": [100, 100],
+        "site": {"lat_deg": 33.0, "lon_deg": -117.0, "height_m": 1700.0},
+        "exposure": {"start": "2025-01-01T00:00:00.000", "exptime_s": 120.0},
+        "tracks": [],
+    }
+    asked = []
+
+    def fetch(url, params):
+        asked.append(params["duration"])
+        capped = params["duration"] > 30  # pretend long windows hit the cap
+        sats = {} if capped else {"A (1)": {"norad_id": 1, "positions": [pos(10.0, 20.0, 0)]}}
+        return {"data": {"total_position_results": 1000 if capped else 1, "satellites": sats}}
+
+    header = w.to_header().tostring(sep="\n")
+    assert prediction_sample.satchecker_objects(report, header, fetch) == {1}
+    assert asked.count(60.0) == 2 and all(d <= 30.0 for d in asked if d != 60.0)
