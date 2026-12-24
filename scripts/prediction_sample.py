@@ -311,6 +311,10 @@ def satchecker_objects(report: dict, header_text: str, fetch=None) -> set[int]:
     cra, cdec = (float(v) for v in wcs.pixel_to_world_values((nx - 1) / 2, (ny - 1) / 2))
     cx, cy = wcs.pixel_to_world_values(np.array([-0.5, nx - 0.5]), np.array([-0.5, ny - 0.5]))
     radius = max(_sep_deg(cra, cdec, float(x), float(y)) for x, y in zip(cx, cy, strict=True))
+    # SatChecker samples each object once a second and keeps the samples inside the
+    # circle: a satellite in low orbit can cross a small image between two samples, so the
+    # circle is widened by what it moves in a second, and the samples are joined below.
+    radius += FAST_MARGIN_DEG
     site, exposure = report["site"], report["exposure"]
     params = {
         "latitude": site["lat_deg"],
@@ -329,10 +333,36 @@ def satchecker_objects(report: dict, header_text: str, fetch=None) -> set[int]:
     for sat in answer.get("data", {}).get("satellites", {}).values():
         ra = np.array([p["ra"] for p in sat["positions"]], dtype=float)
         dec = np.array([p["dec"] for p in sat["positions"]], dtype=float)
-        x, y = wcs.world_to_pixel_values(ra, dec)
-        if np.any((x >= -0.5) & (x <= nx - 0.5) & (y >= -0.5) & (y <= ny - 0.5)):
+        order = np.argsort([p["julian_date"] for p in sat["positions"]])
+        x, y = wcs.world_to_pixel_values(ra[order], dec[order])
+        box = (-0.5, nx - 0.5, -0.5, ny - 0.5)
+        if np.any((x >= box[0]) & (x <= box[1]) & (y >= box[2]) & (y <= box[3])) or any(
+            _crosses(x[i], y[i], x[i + 1], y[i + 1], *box) for i in range(len(x) - 1)
+        ):
             inside.add(int(sat["norad_id"]))
     return inside
+
+
+FAST_MARGIN_DEG = 2.0  # more than a satellite in low orbit moves in a second, seen from the ground
+
+
+def _crosses(x0, y0, x1, y1, xmin, xmax, ymin, ymax) -> bool:
+    """Whether the segment from (x0, y0) to (x1, y1) meets the rectangle (Liang-Barsky)."""
+    t0, t1 = 0.0, 1.0
+    dx, dy = x1 - x0, y1 - y0
+    for p, q in ((-dx, x0 - xmin), (dx, xmax - x0), (-dy, y0 - ymin), (dy, ymax - y0)):
+        if p == 0:
+            if q < 0:
+                return False
+            continue
+        r = q / p
+        if p < 0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return False
+    return True
 
 
 def _sep_deg(ra1, dec1, ra2, dec2) -> float:
