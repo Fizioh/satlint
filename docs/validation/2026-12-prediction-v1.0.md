@@ -1,0 +1,82 @@
+# Validation report: prediction of satellite trails, protocol v1.0
+
+- Date run: TBD
+- Commit: TBD (the commit of the Prediction sample workflow run)
+- Author: Yassine Benosmane
+- Status: Draft
+- Reproduce with: `scripts/prediction_sample.py` (steps `list` and `run`), or the
+  Prediction sample workflow
+
+## Question
+
+How far is the real trail from the track `satlint predict` gives, across it and along it,
+and how does that distance grow with the age of the orbital elements? The claims and
+their thresholds are those of [the protocol](prediction-protocol.md), version 1.0, fixed
+on 2026-12-14.
+
+## Protocol
+
+[prediction-protocol.md](prediction-protocol.md), version 1.0. Nothing in it is changed by
+this report.
+
+## Data
+
+The images are listed here before anything is run on them, as the protocol asks. The rule
+that chose them is in `scripts/prediction_sample.py`, fixed before the lists were made.
+
+**ZTF.** 20 pointings (right ascension every 18 degrees, declination 10 and 40 degrees in
+turn) and 10 dates spread over 2025 (every 36.5 days from 2025-01-15). For each pointing
+and date, the first science image of the 14 days that follow, quality flags clear. Of the
+200 pointing-date pairs, 136 had an image (the others were out of season for that
+pointing). Listed on 2026-12-24:
+[prediction-images-ztf.tsv](prediction-images-ztf.tsv) (136 images).
+
+**DECam.** 10 pointings (right ascension every 36 degrees, declination -10 and -40 degrees
+in turn) and 5 dates of 2025. For each, the first public `instcal` exposure of the 14 days
+that follow; first CCD only. List: TBD, made before the DECam images are run
+(`prediction-images-decam.tsv`).
+
+The protocol asked for 200 ZTF and 50 DECam images; the counts above are what the rule
+gives, and the report keeps them.
+
+| Source | Access date | Licence |
+| --- | --- | --- |
+| ZTF science images, IRSA | 2026-12-24 | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
+| DECam images, NOIRLab Astro Data Archive | TBD | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
+| Orbital elements, SatChecker | at the run | see [DATA_LICENSES.md](../../DATA_LICENSES.md) |
+
+## Reference trails
+
+Candidates come from the gate of the protocol (exactly one sunlit prediction within 200 px
+across a detected streak, same direction to 2 degrees). Each candidate is then checked by
+eye on its cutout, and kept or rejected.
+
+| | ZTF | DECam |
+| --- | --- | --- |
+| Images run | TBD | TBD |
+| Candidates (gate) | TBD | TBD |
+| Kept by eye | TBD | TBD |
+| Rejected by eye | TBD | TBD |
+
+## Results
+
+TBD.
+
+| Claim | Threshold | Result | Pass |
+| --- | --- | --- | --- |
+| Predictions follow the real trail across the track | median cross-track offset ≤ 10 arcsec, elements < 2 days old | TBD | TBD |
+| The corridor means what it says | coverage ≥ 90% on the held-out half | TBD | TBD |
+| Check: objects predicted by both satlint and SatChecker | expected ≥ 98% | TBD | — |
+
+## Error analysis
+
+TBD.
+
+## Limitations
+
+Those of the protocol, plus: fewer images than the protocol asked for (seasons), one CCD
+per DECam image.
+
+## Changes since the previous report
+
+First report.

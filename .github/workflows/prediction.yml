@@ -1,0 +1,79 @@
+name: Prediction sample
+
+# The images and the reference-trail candidates of docs/validation/prediction-protocol.md,
+# with scripts/prediction_sample.py. Run by hand:
+# - "list-decam" lists the DECam images (the NOIRLab archive is not reachable from every
+#   machine); the list then goes in the report before anything is run on it.
+# - "run" runs satlint on the images of a list committed in docs/validation/, in parts
+#   (one job each), and keeps the JSON reports, the cutouts of the candidates and their
+#   table. The images are downloaded for the run and deleted.
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: Step
+        type: choice
+        options: [list-decam, run]
+        default: run
+      images:
+        description: List to run (a TSV file under docs/validation/)
+        default: docs/validation/prediction-images-ztf.tsv
+  pull_request:
+    paths:
+      - .github/workflows/prediction.yml
+
+permissions:
+  contents: read
+
+jobs:
+  list-decam:
+    if: github.event_name == 'workflow_dispatch' && inputs.step == 'list-decam'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          uv venv --python 3.13
+          uv pip install -e ".[dev]"
+      - run: |
+          cd scripts
+          ../.venv/bin/python prediction_sample.py list --archive decam --out ../decam-images.tsv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prediction-images-decam
+          path: decam-images.tsv
+          retention-days: 90
+
+  run:
+    if: github.event_name == 'pull_request' || inputs.step == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ten parts on a real run; on pull requests, two images of the ZTF list only.
+        part: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]' || '["1/100"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          uv venv --python 3.13
+          uv pip install -e ".[dev]"
+      - name: Run satlint on one part of the list
+        run: |
+          cd scripts
+          ../.venv/bin/python prediction_sample.py run \
+            "../${{ inputs.images || 'docs/validation/prediction-images-ztf.tsv' }}" \
+            --out ../results --part "${{ matrix.part }}"
+        env:
+          PATH: ${{ github.workspace }}/.venv/bin:/usr/bin:/bin
+      - id: name
+        run: echo "part=$(echo '${{ matrix.part }}' | tr / -)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prediction-${{ steps.name.outputs.part }}
+          path: results/
+          retention-days: 90
