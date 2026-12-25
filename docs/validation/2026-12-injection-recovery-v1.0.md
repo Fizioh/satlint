@@ -1,7 +1,12 @@
 # Validation report: injection-recovery bench, protocol v1.0
 
-- Date run: TBD
-- Commit: TBD (the commit of the Bench workflow run)
+- Date run: 2026-12-25
+- Commit: 421a9576c3891c9074c8c74589fea4920803b65a
+- Run: <https://github.com/Fizioh/satlint/actions/runs/51815494734>. Two earlier runs are
+  superseded: one on 59df4c0 (2026-12-24), whose bench counted some trails already in the
+  images as false positives, and one on d7d58ee (2026-12-24, run 51616340286), before
+  `hough` kept only the streaks most of three searches find (see Error analysis). The
+  matched filter and `mrt` gave the same tables in both.
 - Author: Yassine Benosmane
 - Status: Draft
 - Reproduce with: the Bench workflow (`.github/workflows/bench.yml`), run by hand with 200
@@ -67,17 +72,50 @@ The positions 180.0, -30.0 and 240.0, -10.0 had no image in that period.
 
 ## Results
 
-TBD: filled from the tables of the Bench workflow run, with its link.
+All tables, per image, detector and brightness:
+[2026-12-injection-recovery-v1.0-tables.md](2026-12-injection-recovery-v1.0-tables.md).
+200 trials per image, detector and brightness; 11 images (noise, 5 ZTF, 5 DECam).
 
 | Claim | Threshold | Result | Pass |
 | --- | --- | --- | --- |
-| The matched filter finds faint trails near their prediction | completeness at 1 sigma ≥ 0.8 on noise | TBD | TBD |
-| It adds recoveries the blind detectors miss | completeness at 1 sigma above `hough` and `mrt`, intervals apart | TBD | TBD |
-| No detector floods the catalogue | false positives per trial ≤ 0.05 at every brightness, on every image | TBD | TBD |
+| The matched filter finds faint trails near their prediction | completeness at 1 sigma ≥ 0.8 on noise | 0.83 (95% interval 0.78-0.88) | yes |
+| It adds recoveries the blind detectors miss | completeness at 1 sigma above `hough` and `mrt`, intervals apart | 0.83 (0.78-0.88) against `hough` 0.00 (0.00-0.02) and `mrt` 0.48 (0.41-0.55) | yes |
+| No detector floods the catalogue | false positives per trial ≤ 0.05 at every brightness, on every image | matched filter: at most 0.01; `mrt`: at most 0.04; `hough`: up to 0.60 (on 6 of the 10 real images it exceeds 0.05) | yes for the matched filter and `mrt`, **no for `hough`** |
+
+What can be said from this report: along a predicted track, the matched filter finds trails
+as faint as 1 sigma at peak on noise, which neither blind detector does, and adds almost no
+false streak. What cannot: that `hough` keeps the catalogue clean on real images.
 
 ## Error analysis
 
-TBD.
+- **`hough` false positives.** On real images they come from chains of stars or galaxies
+  longer than 150 px and from the edges of bright stars. They are highest on one DECam r
+  image (c4d_240403_012656, up to 0.60 per trial) and the M31 field (0.33). `hough` is
+  randomised: injecting a trail changes what it samples, so it also reports features of
+  the image it had not reported before. Two fixes are in this commit: short chains must be
+  continuous (before it, the same images gave up to 13.9), and the search runs three times
+  and keeps what at least two runs find (#55). The second took that DECam image from 0.78
+  to 0.60 and M31 from 0.80 to 0.33, and left completeness at 4 sigma within 0.01 of the
+  run on d7d58ee on every image.
+- **The bench itself, fixed before this run.** Step 2 sets aside what each detector finds
+  before injection. The bench first recognised those streaks only by their ends; a real
+  trail found again shorter, or a short artefact found again in another direction, was
+  counted as a false positive. Now a streak on the line of one found before, or with both
+  ends within 20 px of it, is set aside (#49, #50). On the M31 field, `hough` went from
+  1.17 to 0.80 false positives per trial at worst.
+- **`hough` on the M31 field.** Its completeness at 1 sigma is 0.88 there and near 0
+  everywhere else. The brightness of injected trails is set from the noise of the whole
+  image (sigma-clipped standard deviation), which the galaxy raises: a "1 sigma" trail is
+  brighter than the local noise there. This is how the protocol defines brightness; it is
+  noted, not corrected.
+- **`mrt` stays near one half.** Even at 8 sigma its completeness is 0.42 to 0.60 (0.17 on
+  the M31 field). It finds
+  trails that cross most of the image and misses shorter ones (the median along a line
+  through the whole image ignores a trail covering less than half of it): see
+  [docs/detectors.md](../detectors.md).
+- **The matched filter's "partial" recoveries.** At 0.5 and 1 sigma, many trials end as
+  partial (the streak is found on the line but covers less than half of the trail): the
+  ends are hard to place at that brightness.
 
 ## Limitations
 
