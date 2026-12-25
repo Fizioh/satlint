@@ -188,3 +188,20 @@ def test_a_short_chain_of_stars_is_not_a_streak_but_a_short_trail_is():
     for image, expected in ((chain, False), (trail, True)):
         clean, std = subtract_local_background(image)
         assert _continuous(clean, std, line) is expected
+
+
+def test_streaks_agree_when_the_shorter_lies_on_the_longer():
+    from satlint.detect import _agree
+
+    long_ = Streak(0, 0, 1000, 0, 20.0, "hough")
+    assert _agree(Streak(200, 5, 600, -3, 20.0, "hough"), long_)
+    assert _agree(long_, Streak(200, 5, 600, -3, 20.0, "hough"))
+    assert not _agree(Streak(200, 50, 600, 50, 20.0, "hough"), long_)
+
+
+def test_a_clear_trail_is_found_by_every_run():
+    image = add_streak(noisy_image(), 40, 60, 560, 330, peak=60.0)
+    one = hough(image, runs=1)
+    three = hough(image, runs=3)
+    assert three and len(three) <= len(one)
+    assert max(s.length_px for s in three) > 400
