@@ -14,6 +14,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Bench workflow runs the injection-recovery protocol, one job per image and brightness.
 - HST images: the observer is HST itself, followed with its own orbital elements.
 
+### Changed
+
+- The Hough detector runs its random search three times and keeps the streaks that at
+  least two runs find: chance alignments that one run reports are dropped. About three
+  times slower.
+
 ### Fixed
 
 - `satlint-bench` no longer counts as a false positive a trail already in the image that a

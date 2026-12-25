@@ -181,12 +181,18 @@ def hough(
     min_snr: float = 10.0,
     line_gap_px: int = 10,
     seed: int = 0,
+    runs: int = 3,
 ) -> list[Streak]:
     """Straight streaks found by a probabilistic Hough transform on the bright pixels.
 
     Pixels more than ``threshold_sigma`` above the background are kept, isolated ones are
     dropped, the Hough transform proposes segments, collinear segments are merged, and a
     streak is kept when its integrated signal-to-noise ratio reaches ``min_snr``.
+
+    The probabilistic transform samples pixels at random, so one run can report a
+    feature of the image that another does not. The search is run ``runs`` times (seeds
+    ``seed``, ``seed + 1``, ...) and a streak of the first run is kept only if most runs
+    find it too: real trails are found every time, chance alignments are not.
     """
     try:
         from skimage.morphology import disk, opening
@@ -200,13 +206,45 @@ def hough(
     if not std > 0:
         return []
     bright = opening(clean > threshold_sigma * std, disk(1))
-    segments = probabilistic_hough_line(
-        bright,
-        threshold=10,
-        line_length=int(min_length_px // 2),
-        line_gap=line_gap_px,
-        rng=seed,
+
+    def search(rng: int) -> list[Streak]:
+        segments = probabilistic_hough_line(
+            bright,
+            threshold=10,
+            line_length=int(min_length_px // 2),
+            line_gap=line_gap_px,
+            rng=rng,
+        )
+        return _score(clean, std, segments, min_length_px, min_snr)
+
+    found = [search(seed + k) for k in range(max(runs, 1))]
+    need = len(found) // 2 + 1
+    return [
+        s
+        for s in found[0]
+        if 1 + sum(any(_agree(s, o) for o in other) for other in found[1:]) >= need
+    ]
+
+
+def _agree(a: Streak, b: Streak, tol_px: float = 20.0) -> bool:
+    """Whether two streaks are the same one found twice: both ends of the shorter lie
+    within ``tol_px`` of the longer."""
+    short, long_ = sorted((a, b), key=lambda s: s.length_px)
+    if long_.length_px == 0:
+        return False
+    return all(
+        _to_segment(x, y, long_) <= tol_px for x, y in ((short.x0, short.y0), (short.x1, short.y1))
     )
+
+
+def _to_segment(x: float, y: float, b: Streak) -> float:
+    dx, dy = b.x1 - b.x0, b.y1 - b.y0
+    t = max(0.0, min(1.0, ((x - b.x0) * dx + (y - b.y0) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(x - (b.x0 + t * dx), y - (b.y0 + t * dy))
+
+
+def _score(clean, std, segments, min_length_px, min_snr) -> list[Streak]:
+    """The streaks made from the segments of one Hough run, joined, refined and scored."""
     # Collinear pieces of one faint streak are joined, then the whole is scored.
     candidates = [
         Streak(float(x0), float(y0), float(x1), float(y1), 0.0, "hough")
