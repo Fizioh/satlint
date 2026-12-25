@@ -1,20 +1,18 @@
-# Injection-recovery bench: tables of the run of 2026-12-24
+# Injection-recovery bench
 
-The tables of [the report](2026-12-injection-recovery-v1.0.md), as the Bench workflow wrote them.
-The per-trial rows are in the run's `bench-results` artifact.
-
-- Commit: d7d58eef6164cddc530373116e5ce7b73f1325b9
-- Run: https://github.com/Fizioh/satlint/actions/runs/51616340286
+- Commit: 421a9576c3891c9074c8c74589fea4920803b65a
+- satlint: 0.0.0
+- Run: https://github.com/Fizioh/satlint/actions/runs/51815494734
 
 ## c4d_240403_012523_ooi_g_v1
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 1 | 0.11 |
-| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.17 |
-| hough | 2 | 200 | 0.00 (0.00-0.02) | 0 | 0.21 |
-| hough | 4 | 200 | 0.95 (0.92-0.98) | 1 | 0.22 |
-| hough | 8 | 200 | 0.97 (0.94-0.99) | 0 | 0.19 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 1 | 0.04 |
+| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.05 |
+| hough | 2 | 200 | 0.00 (0.00-0.02) | 0 | 0.07 |
+| hough | 4 | 200 | 0.95 (0.91-0.97) | 1 | 0.04 |
+| hough | 8 | 200 | 0.97 (0.94-0.99) | 0 | 0.06 |
 | matched-filter | 0.5 | 200 | 0.00 (0.00-0.02) | 127 | 0.00 |
 | matched-filter | 1 | 200 | 0.48 (0.41-0.55) | 81 | 0.00 |
 | matched-filter | 2 | 200 | 0.72 (0.66-0.78) | 49 | 0.00 |
@@ -30,11 +28,11 @@ The per-trial rows are in the run's `bench-results` artifact.
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.48 |
-| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.71 |
-| hough | 2 | 200 | 0.01 (0.00-0.03) | 4 | 0.76 |
-| hough | 4 | 200 | 0.95 (0.91-0.97) | 0 | 0.69 |
-| hough | 8 | 200 | 0.95 (0.91-0.97) | 0 | 0.78 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.33 |
+| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.50 |
+| hough | 2 | 200 | 0.01 (0.00-0.03) | 3 | 0.52 |
+| hough | 4 | 200 | 0.94 (0.90-0.97) | 0 | 0.48 |
+| hough | 8 | 200 | 0.95 (0.91-0.97) | 0 | 0.60 |
 | matched-filter | 0.5 | 200 | 0.00 (0.00-0.02) | 123 | 0.00 |
 | matched-filter | 1 | 200 | 0.40 (0.33-0.47) | 89 | 0.00 |
 | matched-filter | 2 | 200 | 0.70 (0.63-0.76) | 54 | 0.00 |
@@ -50,11 +48,11 @@ The per-trial rows are in the run's `bench-results` artifact.
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.21 |
-| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.28 |
-| hough | 2 | 200 | 0.01 (0.00-0.03) | 1 | 0.45 |
-| hough | 4 | 200 | 0.89 (0.84-0.93) | 2 | 0.41 |
-| hough | 8 | 200 | 0.94 (0.90-0.97) | 0 | 0.61 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.10 |
+| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.12 |
+| hough | 2 | 200 | 0.01 (0.00-0.03) | 0 | 0.14 |
+| hough | 4 | 200 | 0.89 (0.83-0.92) | 1 | 0.16 |
+| hough | 8 | 200 | 0.93 (0.89-0.96) | 0 | 0.28 |
 | matched-filter | 0.5 | 200 | 0.00 (0.00-0.02) | 110 | 0.00 |
 | matched-filter | 1 | 200 | 0.40 (0.33-0.47) | 81 | 0.00 |
 | matched-filter | 2 | 200 | 0.65 (0.58-0.71) | 60 | 0.00 |
@@ -72,7 +70,7 @@ The per-trial rows are in the run's `bench-results` artifact.
 | --- | --- | --- | --- | --- | --- |
 | hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.00 |
 | hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.00 |
-| hough | 2 | 200 | 0.00 (0.00-0.02) | 5 | 0.00 |
+| hough | 2 | 200 | 0.00 (0.00-0.02) | 4 | 0.00 |
 | hough | 4 | 200 | 0.98 (0.96-0.99) | 0 | 0.00 |
 | hough | 8 | 200 | 0.98 (0.95-0.99) | 0 | 0.01 |
 | matched-filter | 0.5 | 200 | 0.00 (0.00-0.02) | 147 | 0.00 |
@@ -94,7 +92,7 @@ The per-trial rows are in the run's `bench-results` artifact.
 | hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.00 |
 | hough | 2 | 200 | 0.01 (0.00-0.03) | 0 | 0.01 |
 | hough | 4 | 200 | 0.99 (0.96-1.00) | 1 | 0.01 |
-| hough | 8 | 200 | 0.98 (0.95-0.99) | 0 | 0.01 |
+| hough | 8 | 200 | 0.97 (0.94-0.99) | 0 | 0.01 |
 | matched-filter | 0.5 | 200 | 0.00 (0.00-0.02) | 136 | 0.01 |
 | matched-filter | 1 | 200 | 0.47 (0.40-0.53) | 84 | 0.00 |
 | matched-filter | 2 | 200 | 0.79 (0.73-0.84) | 36 | 0.00 |
@@ -130,11 +128,11 @@ The per-trial rows are in the run's `bench-results` artifact.
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.07 |
-| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.09 |
-| hough | 2 | 200 | 0.01 (0.00-0.03) | 2 | 0.12 |
-| hough | 4 | 200 | 0.97 (0.94-0.99) | 0 | 0.04 |
-| hough | 8 | 200 | 0.99 (0.96-1.00) | 0 | 0.07 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.03 |
+| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.03 |
+| hough | 2 | 200 | 0.01 (0.00-0.03) | 2 | 0.04 |
+| hough | 4 | 200 | 0.97 (0.94-0.99) | 0 | 0.02 |
+| hough | 8 | 200 | 0.99 (0.96-1.00) | 0 | 0.01 |
 | matched-filter | 0.5 | 200 | 0.00 (0.00-0.02) | 148 | 0.00 |
 | matched-filter | 1 | 200 | 0.43 (0.37-0.50) | 87 | 0.00 |
 | matched-filter | 2 | 200 | 0.84 (0.78-0.88) | 27 | 0.00 |
@@ -150,11 +148,11 @@ The per-trial rows are in the run's `bench-results` artifact.
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.01 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.00 |
 | hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.01 |
-| hough | 2 | 200 | 0.01 (0.00-0.04) | 2 | 0.02 |
-| hough | 4 | 200 | 0.99 (0.96-1.00) | 0 | 0.06 |
-| hough | 8 | 200 | 0.99 (0.97-1.00) | 0 | 0.07 |
+| hough | 2 | 200 | 0.01 (0.00-0.04) | 0 | 0.01 |
+| hough | 4 | 200 | 0.99 (0.96-1.00) | 0 | 0.03 |
+| hough | 8 | 200 | 0.99 (0.97-1.00) | 0 | 0.03 |
 | matched-filter | 0.5 | 200 | 0.03 (0.01-0.06) | 127 | 0.00 |
 | matched-filter | 1 | 200 | 0.44 (0.37-0.51) | 88 | 0.00 |
 | matched-filter | 2 | 200 | 0.82 (0.76-0.87) | 30 | 0.00 |
@@ -170,11 +168,11 @@ The per-trial rows are in the run's `bench-results` artifact.
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.24 |
-| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.21 |
-| hough | 2 | 200 | 0.02 (0.01-0.05) | 8 | 0.23 |
-| hough | 4 | 200 | 0.97 (0.94-0.99) | 0 | 0.23 |
-| hough | 8 | 200 | 0.96 (0.93-0.98) | 0 | 0.29 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.18 |
+| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.12 |
+| hough | 2 | 200 | 0.01 (0.00-0.04) | 5 | 0.14 |
+| hough | 4 | 200 | 0.96 (0.92-0.98) | 0 | 0.17 |
+| hough | 8 | 200 | 0.95 (0.92-0.98) | 0 | 0.20 |
 | matched-filter | 0.5 | 200 | 0.04 (0.02-0.07) | 101 | 0.00 |
 | matched-filter | 1 | 200 | 0.38 (0.32-0.45) | 83 | 0.00 |
 | matched-filter | 2 | 200 | 0.75 (0.69-0.80) | 40 | 0.00 |
@@ -190,11 +188,11 @@ The per-trial rows are in the run's `bench-results` artifact.
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 4 | 0.66 |
-| hough | 1 | 200 | 0.89 (0.84-0.93) | 2 | 0.69 |
-| hough | 2 | 200 | 0.95 (0.91-0.97) | 3 | 0.70 |
-| hough | 4 | 200 | 0.94 (0.90-0.97) | 1 | 0.80 |
-| hough | 8 | 200 | 0.95 (0.91-0.97) | 3 | 0.76 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 3 | 0.28 |
+| hough | 1 | 200 | 0.88 (0.82-0.91) | 2 | 0.29 |
+| hough | 2 | 200 | 0.94 (0.90-0.97) | 3 | 0.26 |
+| hough | 4 | 200 | 0.94 (0.89-0.96) | 1 | 0.33 |
+| hough | 8 | 200 | 0.94 (0.90-0.97) | 3 | 0.33 |
 | matched-filter | 0.5 | 200 | 0.18 (0.14-0.24) | 36 | 0.00 |
 | matched-filter | 1 | 200 | 0.36 (0.30-0.43) | 48 | 0.01 |
 | matched-filter | 2 | 200 | 0.69 (0.62-0.75) | 20 | 0.01 |
@@ -210,11 +208,11 @@ The per-trial rows are in the run's `bench-results` artifact.
 
 | Detector | Peak (sigma) | Trials | Completeness (95% interval) | Partial | False positives / trial |
 | --- | --- | --- | --- | --- | --- |
-| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.17 |
-| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.30 |
-| hough | 2 | 200 | 0.01 (0.00-0.03) | 3 | 0.32 |
-| hough | 4 | 200 | 0.99 (0.96-1.00) | 0 | 0.35 |
-| hough | 8 | 200 | 0.99 (0.97-1.00) | 0 | 0.34 |
+| hough | 0.5 | 200 | 0.00 (0.00-0.02) | 0 | 0.10 |
+| hough | 1 | 200 | 0.00 (0.00-0.02) | 0 | 0.20 |
+| hough | 2 | 200 | 0.01 (0.00-0.03) | 3 | 0.20 |
+| hough | 4 | 200 | 0.99 (0.96-1.00) | 0 | 0.26 |
+| hough | 8 | 200 | 0.99 (0.97-1.00) | 0 | 0.23 |
 | matched-filter | 0.5 | 200 | 0.00 (0.00-0.02) | 146 | 0.00 |
 | matched-filter | 1 | 200 | 0.55 (0.48-0.62) | 69 | 0.00 |
 | matched-filter | 2 | 200 | 0.85 (0.80-0.90) | 23 | 0.00 |
