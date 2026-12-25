@@ -26,22 +26,16 @@ env:
   FULL: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
-  trials:
+  images:
+    # Each archive image is downloaded once, then shared with the jobs of every brightness
+    # (the archives refuse some connections from CI runners; fewer downloads, more patience).
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # The images of the report in docs/validation/reports/, in its order.
         image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.images != '' && inputs.images || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "ztf_20250405255174_000468_zr_c03_o_q2", "ztf_20250516238519_000671_zg_c03_o_q4", "ztf_20250406360289_000533_zg_c08_o_q3", "ztf_20250501439988_000545_zr_c05_o_q4", "c4d_240403_012523_ooi_g_v1", "c4d_240403_012656_ooi_r_v1", "c4d_240629_103115_ooi_g_v1", "c4d_240702_101521_ooi_g_v1", "c4d_240603_072226_ooi_r_v1"]') || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "c4d_240403_012523_ooi_g_v1"]') }}
-        peak: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["0.5", "1", "2", "4", "8"]' || '["4"]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - name: Install
-        run: |
-          uv venv --python 3.13
-          uv pip install -e ".[hough,mrt]"
       - name: Download the image
         if: matrix.image != 'noise'
         run: |
@@ -62,7 +56,35 @@ jobs:
               esac
               url="https://astroarchive.noirlab.edu/api/retrieve/${md5}/?hdus=0,1" ;;
           esac
-          curl -fsS --retry 5 --retry-delay 60 --retry-all-errors --max-time 900 -o image.fits "$url"
+          curl -fsS --retry 10 --retry-delay 120 --retry-all-errors --max-time 900 -o image.fits "$url"
+      - uses: actions/upload-artifact@v4
+        if: matrix.image != 'noise'
+        with:
+          name: image-${{ matrix.image }}
+          path: image.fits
+          retention-days: 2
+
+  trials:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        # The images of the report in docs/validation/reports/, in its order.
+        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.images != '' && inputs.images || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "ztf_20250405255174_000468_zr_c03_o_q2", "ztf_20250516238519_000671_zg_c03_o_q4", "ztf_20250406360289_000533_zg_c08_o_q3", "ztf_20250501439988_000545_zr_c05_o_q4", "c4d_240403_012523_ooi_g_v1", "c4d_240403_012656_ooi_r_v1", "c4d_240629_103115_ooi_g_v1", "c4d_240702_101521_ooi_g_v1", "c4d_240603_072226_ooi_r_v1"]') || '["noise", "ztf_20250508487778_000695_zr_c11_o_q3", "c4d_240403_012523_ooi_g_v1"]') }}
+        peak: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["0.5", "1", "2", "4", "8"]' || '["4"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          uv venv --python 3.13
+          uv pip install -e ".[hough,mrt]"
+      - uses: actions/download-artifact@v4
+        if: matrix.image != 'noise'
+        with:
+          name: image-${{ matrix.image }}
       - name: Run the trials
         run: |
           trials="${{ inputs.trials || '2' }}"
