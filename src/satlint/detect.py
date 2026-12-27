@@ -297,7 +297,11 @@ def _score(clean, std, segments, min_length_px, min_snr) -> list[Streak]:
     for c in _join_along(sorted(refined, key=lambda c: -c.length_px)):
         # Joining can bridge two separate pieces (spikes of two stars on one line, say):
         # the whole must still be continuous.
-        if c.length_px < min_length_px or not _continuous(clean, std, c):
+        if (
+            c.length_px < min_length_px
+            or not _continuous(clean, std, c)
+            or not _narrow(clean, std, c)
+        ):
             continue
         snr = _snr(clean, std, c.x0, c.y0, c.x1, c.y1)
         if snr >= min_snr:
@@ -404,19 +408,34 @@ def _continuous(
     return s.length_px >= short_px or float(np.mean(band >= level)) >= short_min_cover
 
 
-def _band(clean: np.ndarray, std: float, s: Streak) -> np.ndarray:
-    """The mean of the 3-pixel band along ``s``, one value per pixel of length, each pixel
-    clipped at 5 sigma."""
+def _narrow(clean: np.ndarray, std: float, s: Streak, max_ratio: float = 0.5) -> bool:
+    """Whether ``s`` is narrow: on each side, 6 to 8 pixels away, the median level along it
+    is below ``max_ratio`` of the level on it. A trail is a few pixels wide; the edge of a
+    galaxy or of a glow is bright on one side too."""
+    centre = float(np.median(_band(clean, std, s)))
+    if centre <= 0:
+        return False
+    for side in (1, -1):
+        level = float(np.median(_band(clean, std, s, offsets=[side * k for k in (6, 7, 8)])))
+        if level >= max_ratio * centre:
+            return False
+    return True
+
+
+def _band(clean: np.ndarray, std: float, s: Streak, offsets=(-1, 0, 1)) -> np.ndarray:
+    """The mean of the band along ``s`` made of the lines at ``offsets`` pixels across it
+    (by default the 3-pixel band on it), one value per pixel of length, each pixel clipped
+    at 5 sigma."""
     h, w = clean.shape
     n = max(int(s.length_px), 1) + 1
     xs, ys = np.linspace(s.x0, s.x1, n), np.linspace(s.y0, s.y1, n)
     ux, uy = (s.x1 - s.x0) / max(s.length_px, 1e-9), (s.y1 - s.y0) / max(s.length_px, 1e-9)
     band = np.zeros(n)
-    for k in (-1, 0, 1):
+    for k in offsets:
         cols = np.clip(np.rint(xs - k * uy).astype(int), 0, w - 1)
         rows = np.clip(np.rint(ys + k * ux).astype(int), 0, h - 1)
         band += np.minimum(clean[rows, cols], 5.0 * std)
-    return band / 3.0
+    return band / len(offsets)
 
 
 def _lies_along(s: Streak, k: Streak, offset_px: float) -> bool:

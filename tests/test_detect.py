@@ -227,3 +227,16 @@ def test_streaks_along_an_image_edge_are_dropped():
     across = Streak(2, 10, 480, 300, 30.0, "hough")  # starts at the edge, leaves it
     corner = Streak(3, 3, 300, 2, 30.0, "hough")  # along the bottom edge
     assert drop_along_edges([left, top, across, corner], (500, 500)) == [across]
+
+
+def test_a_wide_elongated_blob_is_not_a_streak():
+    from satlint.detect import _narrow
+
+    clean = np.zeros((300, 300))
+    trail = add_streak(clean.copy(), 20, 150, 280, 150, peak=50.0)
+    blob = add_streak(clean.copy(), 100, 150, 200, 150, peak=50.0, width_sigma=12.0)
+    on_trail = Streak(20, 150, 280, 150, 40.0, "hough")
+    blob_edge = Streak(100, 140, 200, 140, 40.0, "hough")  # along its side, as Hough does
+    assert _narrow(trail, 10.0, on_trail)
+    assert not _narrow(blob, 10.0, blob_edge)
+    assert not _narrow(blob, 10.0, Streak(100, 150, 200, 150, 40.0, "hough"))
