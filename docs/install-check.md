@@ -13,7 +13,7 @@ installed commands run, then the test suite run against the installed package.
 
 - Installed from: the wheel built from commit 421a957 (satlint is not on PyPI yet)
 - Run: <https://github.com/Fizioh/satlint/actions/runs/51831169253>, 2026-12-25. The
-  macOS / Python 3.13 job waited for a GitHub runner and was started again twice in the
+  macOS / Python 3.13 job waited for a GitHub runner and was started again once in the
   same run; it never failed a step.
 - "pass" means: installed with every extra, `satlint --version` and a one-trial
   `satlint-bench` ran, and the test suite passed against the installed package (the tests
