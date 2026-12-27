@@ -66,6 +66,8 @@ jobs:
 
   trials:
     needs: images
+    # An image the archive refused fails only its own jobs, not the whole run.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
