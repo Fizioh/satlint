@@ -205,3 +205,25 @@ def test_a_clear_trail_is_found_by_every_run():
     three = hough(image, runs=3)
     assert three and len(three) <= len(one)
     assert max(s.length_px for s in three) > 400
+
+
+def test_short_streaks_touching_a_bad_pixel_are_dropped_at_any_angle():
+    from satlint.detect import drop_artifacts
+
+    bad = np.zeros((400, 400), bool)
+    bad[200, 200] = True
+    short = Streak(150, 150, 250, 250, 20.0, "hough")  # 141 px, 45 degrees, through it
+    long_ = Streak(0, 0, 399, 399, 20.0, "hough")  # 564 px, same line
+    elsewhere = Streak(0, 300, 100, 390, 20.0, "hough")
+    assert drop_artifacts([short, long_, elsewhere], bad) == [short, long_, elsewhere]
+    assert drop_artifacts([short, long_, elsewhere], bad, short_px=300) == [long_, elsewhere]
+
+
+def test_streaks_along_an_image_edge_are_dropped():
+    from satlint.detect import drop_along_edges
+
+    left = Streak(2, 10, 9, 260, 30.0, "hough")
+    top = Streak(100, 495, 400, 490, 30.0, "hough")
+    across = Streak(2, 10, 480, 300, 30.0, "hough")  # starts at the edge, leaves it
+    corner = Streak(3, 3, 300, 2, 30.0, "hough")  # along the bottom edge
+    assert drop_along_edges([left, top, across, corner], (500, 500)) == [across]

@@ -177,7 +177,12 @@ filter, the streaks that run along the detector rows or columns (within 2°) and
 saturation level (`SATURATE`), a saturated one. Bleed trails, diffraction spikes aligned
 with the detector, the row and column artifacts of saturated stars and bad columns look like
 that. A satellite trail is lost this way only if it is that close to a row or a column and
-also crosses a saturated star or a bad column. From Python, `satlint.detect.find("hough", data, saturation)` does the same.
+also crosses a saturated star or a bad column. For the blind detectors (not the matched
+filter), two more kinds of streak are dropped: those shorter than 300 pixels that pass that
+close to a pixel that is not sky, at any angle (spikes and halos of saturated stars), and
+those whose two ends lie within 15 pixels of the same side of the image (they run along the
+edge, where the background is estimated worst). From Python,
+`satlint.detect.find("hough", data, saturation)` does the same.
 
 The `mrt` detector runs findsat_mrt with its own checks (signal-to-noise ratio, width,
 persistence along the trail). The transform grows fast with the image size, so an image
