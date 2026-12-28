@@ -142,9 +142,13 @@ def run(
     trials: int,
     seed: int = 0,
     saturation: float | None = None,
+    false_positives: list[dict] | None = None,
 ) -> list[dict]:
     """One row per trial and detector, each run the way ``satlint lint`` runs it
-    (:func:`satlint.detect.find`, with the image's saturation level)."""
+    (:func:`satlint.detect.find`, with the image's saturation level).
+
+    When ``false_positives`` is a list, each false streak is appended to it (detector,
+    brightness, trial, ends, length, signal-to-noise ratio), for the error analysis."""
     if trials < 1 or not peaks:
         raise ValueError("at least one trial and one brightness are needed")
     image = np.asarray(image, dtype=float)
@@ -176,6 +180,21 @@ def run(
                     if not on_line(s, trail, tol)
                     and not any(_already(s, b) for b in before.get(name, []))
                 ]
+                if false_positives is not None:
+                    false_positives.extend(
+                        {
+                            "detector": name,
+                            "peak_sigma": peak,
+                            "trial": k,
+                            "x0": round(s.x0, 1),
+                            "y0": round(s.y0, 1),
+                            "x1": round(s.x1, 1),
+                            "y1": round(s.y1, 1),
+                            "length_px": round(s.length_px, 1),
+                            "snr": round(s.snr, 1),
+                        }
+                        for s in new
+                    )
                 rows.append(
                     {
                         "detector": name,
@@ -300,6 +319,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--size", default="512,512", help="noise image size ROWS,COLS")
     parser.add_argument("--output", type=Path, help="also write one row per trial (CSV)")
     parser.add_argument(
+        "--false-positives",
+        type=Path,
+        metavar="CSV",
+        help="also write one row per false streak: where it is, for the error analysis",
+    )
+    parser.add_argument(
         "--summarize",
         type=Path,
         nargs="+",
@@ -336,6 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             saturation = None
         peaks = [float(v) for v in args.peaks.split(",")]
         names = [v.strip() for v in args.detectors.split(",") if v.strip()]
+        false_positives: list[dict] = []
         rows = run(
             image,
             detectors=names,
@@ -343,6 +369,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             trials=args.trials,
             seed=args.seed,
             saturation=float(saturation) if saturation is not None else None,
+            false_positives=false_positives,
         )
     except (OSError, ValueError, StopIteration, RuntimeError) as exc:
         print(f"satlint-bench: {exc}", file=sys.stderr)
@@ -352,6 +379,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
+    if args.false_positives:
+        fields = ["detector", "peak_sigma", "trial", "x0", "y0", "x1", "y1", "length_px", "snr"]
+        with args.false_positives.open("w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(false_positives)
     print(to_markdown(summary(rows)))
     return 0
 

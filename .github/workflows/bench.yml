@@ -96,13 +96,20 @@ jobs:
           else
             args=(image.fits "${args[@]}")
           fi
-          mkdir -p rows
-          .venv/bin/satlint-bench "${args[@]}" --output "rows/${{ matrix.image }}_${{ matrix.peak }}.csv"
+          mkdir -p rows false-positives
+          .venv/bin/satlint-bench "${args[@]}" --output "rows/${{ matrix.image }}_${{ matrix.peak }}.csv" \
+            --false-positives "false-positives/${{ matrix.image }}_${{ matrix.peak }}.csv"
           rm -f image.fits
       - uses: actions/upload-artifact@v4
         with:
           name: rows-${{ matrix.image }}-${{ matrix.peak }}
           path: rows/
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          # Where each false streak is, for the error analysis of the report.
+          name: false-positives-${{ matrix.image }}-${{ matrix.peak }}
+          path: false-positives/
           retention-days: 90
 
   tables:
