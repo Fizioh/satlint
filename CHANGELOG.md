@@ -12,6 +12,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Project scaffolding and community documentation.
 - `satlint-bench --summarize` prints the table for per-trial CSVs from several runs, and a
   Bench workflow runs the injection-recovery protocol, one job per image and brightness.
+- `satlint-bench --false-positives CSV` writes the ends of each false streak; the Bench
+  workflow keeps them as an artifact.
 - HST images: the observer is HST itself, followed with its own orbital elements.
 
 ### Changed

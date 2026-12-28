@@ -269,6 +269,9 @@ measured on real trails in ZTF and DECam images under
 satlint-bench --detectors hough,mrt --peaks 0.5,1,2,4,8 --trials 200 --output rows.csv
 ```
 
+`--false-positives fp.csv` also writes where each false streak is (detector, brightness,
+trial, ends, signal-to-noise ratio), to look at them on the image.
+
 The uncertainty corridor will rest on how fast orbital elements lose accuracy with age. The
 `satlint-consistency` command measures it with the usual method: propagate older elements to
 the epoch of newer ones and compare, split into in-track, cross-track and radial errors.

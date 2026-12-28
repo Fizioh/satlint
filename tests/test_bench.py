@@ -96,3 +96,18 @@ def test_a_short_artefact_found_again_with_another_direction_is_not_a_false_posi
     elsewhere = Streak(2093, 600, 2130, 690, 20.0, "hough")
     assert _already(again, before)
     assert not _already(elsewhere, before)
+
+
+def test_false_streaks_are_written_with_their_ends(tmp_path):
+    import csv
+
+    image = np.random.default_rng(0).normal(0.0, 1.0, (200, 300))
+    fps: list[dict] = []
+    rows = run(image, detectors=["hough"], peaks=[6.0], trials=2, false_positives=fps)
+    assert sum(r["false_positives"] for r in rows) == len(fps)
+    out = tmp_path / "fp.csv"
+    args = ["--size", "150,200", "--peaks", "6", "--trials", "2", "--false-positives", str(out)]
+    assert main(args) == 0
+    with out.open() as fh:
+        header = next(csv.reader(fh))
+    assert header == ["detector", "peak_sigma", "trial", "x0", "y0", "x1", "y1", "length_px", "snr"]
