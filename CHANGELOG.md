@@ -19,6 +19,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The Hough detector runs its random search three times and keeps the streaks that at
   least two runs find: chance alignments that one run reports are dropped. About three
   times slower.
+- The blind detectors also drop streaks shorter than 300 px that touch a saturated or
+  non-finite pixel at any angle, and streaks running along an image edge.
+- The Hough detector keeps a streak only if it is narrow: 6 to 8 px away on each side,
+  the level must be below half the level on it (edge-on galaxies and the edges of glows
+  are not).
 
 ### Fixed
 

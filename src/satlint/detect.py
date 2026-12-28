@@ -70,14 +70,48 @@ def detector(name: str) -> Detector:
 
 def find(name: str, data: np.ndarray, saturation: float | None = None) -> list[Streak]:
     """The streaks detector ``name`` finds in ``data``, the way ``satlint lint`` runs it:
-    without those along the detector rows or columns that touch a bad pixel
-    (:func:`bad_pixels`, :func:`drop_artifacts`).
+    without those along the detector rows or columns that touch a bad pixel, those shorter
+    than ``SHORT_NEAR_BAD_PX`` that touch one at any angle (:func:`bad_pixels`,
+    :func:`drop_artifacts`), and those that run along an edge of the image
+    (:func:`drop_along_edges`).
 
     Hiding the bad pixels from the detector instead (as NaN) was tried on four ZTF images
     and gave more false streaks: the edges of the holes stand out in bright nebulae.
     """
     data = np.asarray(data, dtype=float)
-    return drop_artifacts(detector(name)(data), bad_pixels(data, saturation))
+    streaks = drop_artifacts(
+        detector(name)(data), bad_pixels(data, saturation), short_px=SHORT_NEAR_BAD_PX
+    )
+    return drop_along_edges(streaks, data.shape)
+
+
+# A blind detector's streak shorter than this that touches a saturated star is taken for a
+# spike, a bleed trail or a halo, whatever its angle: on the ZTF M31 field such streaks
+# were 51 to 131 px long, while injected trails as short as this that also touch a bad
+# pixel came up in 1 trial out of 2000.
+SHORT_NEAR_BAD_PX = 300.0
+EDGE_PX = 15.0
+
+
+def drop_along_edges(streaks: list[Streak], shape, edge_px: float = EDGE_PX) -> list[Streak]:
+    """``streaks`` without those whose two ends lie within ``edge_px`` of the same side of
+    the image: they run along the edge, where the background estimate is worst (on ZTF
+    images, the edge of a bright galaxy cut by the frame)."""
+    h, w = shape[:2]
+
+    def side(x: float, y: float) -> set[str]:
+        out = set()
+        if x <= edge_px:
+            out.add("left")
+        if x >= w - 1 - edge_px:
+            out.add("right")
+        if y <= edge_px:
+            out.add("bottom")
+        if y >= h - 1 - edge_px:
+            out.add("top")
+        return out
+
+    return [s for s in streaks if not side(s.x0, s.y0) & side(s.x1, s.y1)]
 
 
 def bad_pixels(data: np.ndarray, saturation: float | None = None, grow_px: int = 2) -> np.ndarray:
@@ -94,10 +128,15 @@ def bad_pixels(data: np.ndarray, saturation: float | None = None, grow_px: int =
 
 
 def drop_artifacts(
-    streaks: list[Streak], bad: np.ndarray, angle_tol_deg: float = 2.0, near_px: int = 3
+    streaks: list[Streak],
+    bad: np.ndarray,
+    angle_tol_deg: float = 2.0,
+    near_px: int = 3,
+    short_px: float = 0.0,
 ) -> list[Streak]:
-    """``streaks`` without those that run along the detector rows or columns (within
-    ``angle_tol_deg``) and pass within ``near_px`` of a bad pixel.
+    """``streaks`` without those that pass within ``near_px`` of a bad pixel and either run
+    along the detector rows or columns (within ``angle_tol_deg``) or are shorter than
+    ``short_px``.
 
     Bleed trails, the diffraction spikes of telescopes whose spider is aligned with the
     detector, the row and column artifacts that start at saturated stars and bad columns
@@ -112,7 +151,7 @@ def drop_artifacts(
     for s in streaks:
         a = s.angle_deg
         along_axis = min(a, abs(a - 90.0), 180.0 - a) <= angle_tol_deg
-        if along_axis:
+        if along_axis or s.length_px < short_px:
             n = max(int(s.length_px), 1) + 1
             cols = np.clip(np.rint(np.linspace(s.x0, s.x1, n)).astype(int), 0, w - 1)
             rows = np.clip(np.rint(np.linspace(s.y0, s.y1, n)).astype(int), 0, h - 1)
@@ -258,7 +297,11 @@ def _score(clean, std, segments, min_length_px, min_snr) -> list[Streak]:
     for c in _join_along(sorted(refined, key=lambda c: -c.length_px)):
         # Joining can bridge two separate pieces (spikes of two stars on one line, say):
         # the whole must still be continuous.
-        if c.length_px < min_length_px or not _continuous(clean, std, c):
+        if (
+            c.length_px < min_length_px
+            or not _continuous(clean, std, c)
+            or not _narrow(clean, std, c)
+        ):
             continue
         snr = _snr(clean, std, c.x0, c.y0, c.x1, c.y1)
         if snr >= min_snr:
@@ -365,19 +408,34 @@ def _continuous(
     return s.length_px >= short_px or float(np.mean(band >= level)) >= short_min_cover
 
 
-def _band(clean: np.ndarray, std: float, s: Streak) -> np.ndarray:
-    """The mean of the 3-pixel band along ``s``, one value per pixel of length, each pixel
-    clipped at 5 sigma."""
+def _narrow(clean: np.ndarray, std: float, s: Streak, max_ratio: float = 0.5) -> bool:
+    """Whether ``s`` is narrow: on each side, 6 to 8 pixels away, the median level along it
+    is below ``max_ratio`` of the level on it. A trail is a few pixels wide; the edge of a
+    galaxy or of a glow is bright on one side too."""
+    centre = float(np.median(_band(clean, std, s)))
+    if centre <= 0:
+        return False
+    for side in (1, -1):
+        level = float(np.median(_band(clean, std, s, offsets=[side * k for k in (6, 7, 8)])))
+        if level >= max_ratio * centre:
+            return False
+    return True
+
+
+def _band(clean: np.ndarray, std: float, s: Streak, offsets=(-1, 0, 1)) -> np.ndarray:
+    """The mean of the band along ``s`` made of the lines at ``offsets`` pixels across it
+    (by default the 3-pixel band on it), one value per pixel of length, each pixel clipped
+    at 5 sigma."""
     h, w = clean.shape
     n = max(int(s.length_px), 1) + 1
     xs, ys = np.linspace(s.x0, s.x1, n), np.linspace(s.y0, s.y1, n)
     ux, uy = (s.x1 - s.x0) / max(s.length_px, 1e-9), (s.y1 - s.y0) / max(s.length_px, 1e-9)
     band = np.zeros(n)
-    for k in (-1, 0, 1):
+    for k in offsets:
         cols = np.clip(np.rint(xs - k * uy).astype(int), 0, w - 1)
         rows = np.clip(np.rint(ys + k * ux).astype(int), 0, h - 1)
         band += np.minimum(clean[rows, cols], 5.0 * std)
-    return band / 3.0
+    return band / len(offsets)
 
 
 def _lies_along(s: Streak, k: Streak, offset_px: float) -> bool:
