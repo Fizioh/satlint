@@ -100,8 +100,14 @@ false streak. What cannot: that `hough` keeps the catalogue clean on real images
   300 px touching a saturated pixel at any angle, and streaks along an image edge, are
   dropped (#57); a streak must be narrow (#58). Against run 51616340286, the worst image
   went from 0.80 to 0.34 and completeness at 4 sigma moved by at most 0.01 on any image.
-  What remains above 0.05 is on c4d_240403_012656 (0.27 to 0.34 from 1 sigma up): not
-  looked at yet, since that image is only reachable from the CI here.
+  What remains above 0.05 is on c4d_240403_012656 (0.27 to 0.34 from 1 sigma up). A
+  separate run on that image (run 52210692964, same commit range, with the ends of each
+  false streak written out, #60) shows that 237 of its 242 false streaks are one object of
+  the image: a 51 to 65 px streak near (1040, 625), signal-to-noise ratio 41 to 54, found
+  in about a quarter of the trials from 1 sigma up and in 7 of 200 at 0.5 sigma, but not
+  in the run before injection, so step 2 does not set it aside. It is a feature of the
+  image that `hough` reports or not depending on what it samples, not a streak made by
+  the injected trail.
 - **The bench itself, fixed before this run.** Step 2 sets aside what each detector finds
   before injection. The bench first recognised those streaks only by their ends; a real
   trail found again shorter, or a short artefact found again in another direction, was
