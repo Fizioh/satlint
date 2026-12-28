@@ -1,12 +1,14 @@
 # Validation report: injection-recovery bench, protocol v1.0
 
-- Date run: 2026-12-25
-- Commit: 421a9576c3891c9074c8c74589fea4920803b65a
-- Run: <https://github.com/Fizioh/satlint/actions/runs/51815494734>. Two earlier runs are
-  superseded: one on 59df4c0 (2026-12-24), whose bench counted some trails already in the
-  images as false positives, and one on d7d58ee (2026-12-24, run 51616340286), before
-  `hough` kept only the streaks most of three searches find (see Error analysis). The
-  matched filter and `mrt` gave the same tables in both.
+- Date run: 2026-12-27
+- Commit: f57e762338f0958281eaccf4a6f038ce874356eb
+- Run: <https://github.com/Fizioh/satlint/actions/runs/52180278052> (the download of one ZTF
+  image was refused by the archive and run again in the same run). Earlier runs are
+  superseded: on 59df4c0 (2026-12-24), whose bench counted some trails already in the
+  images as false positives; on d7d58ee (2026-12-24, run 51616340286) and on 421a957
+  (2026-12-25, run 51815494734), before the `hough` fixes described in Error analysis.
+  The matched filter gave the same table in all three, `mrt` the same false positives and
+  completeness within 0.01.
 - Author: Yassine Benosmane
 - Status: Draft
 - Reproduce with: the Bench workflow (`.github/workflows/bench.yml`), run by hand with 200
@@ -80,7 +82,7 @@ All tables, per image, detector and brightness:
 | --- | --- | --- | --- |
 | The matched filter finds faint trails near their prediction | completeness at 1 sigma ≥ 0.8 on noise | 0.83 (95% interval 0.78-0.88) | yes |
 | It adds recoveries the blind detectors miss | completeness at 1 sigma above `hough` and `mrt`, intervals apart | 0.83 (0.78-0.88) against `hough` 0.00 (0.00-0.02) and `mrt` 0.48 (0.41-0.55) | yes |
-| No detector floods the catalogue | false positives per trial ≤ 0.05 at every brightness, on every image | matched filter: at most 0.01; `mrt`: at most 0.04; `hough`: up to 0.60 (on 6 of the 10 real images it exceeds 0.05) | yes for the matched filter and `mrt`, **no for `hough`** |
+| No detector floods the catalogue | false positives per trial ≤ 0.05 at every brightness, on every image | matched filter: at most 0.01; `mrt`: at most 0.04; `hough`: up to 0.34 (above 0.05 on one real image, c4d_240403_012656; 0.05 at most on the others) | yes for the matched filter and `mrt`, **no for `hough`** |
 
 What can be said from this report: along a predicted track, the matched filter finds trails
 as faint as 1 sigma at peak on noise, which neither blind detector does, and adds almost no
@@ -88,15 +90,18 @@ false streak. What cannot: that `hough` keeps the catalogue clean on real images
 
 ## Error analysis
 
-- **`hough` false positives.** On real images they come from chains of stars or galaxies
-  longer than 150 px and from the edges of bright stars. They are highest on one DECam r
-  image (c4d_240403_012656, up to 0.60 per trial) and the M31 field (0.33). `hough` is
-  randomised: injecting a trail changes what it samples, so it also reports features of
-  the image it had not reported before. Two fixes are in this commit: short chains must be
-  continuous (before it, the same images gave up to 13.9), and the search runs three times
-  and keeps what at least two runs find (#55). The second took that DECam image from 0.78
-  to 0.60 and M31 from 0.80 to 0.33, and left completeness at 4 sigma within 0.01 of the
-  run on d7d58ee on every image.
+- **`hough` false positives.** `hough` is randomised: injecting a trail changes what it
+  samples, so it also reports features of the image it had not reported before. The false
+  streaks looked at on two ZTF images were chains of stars or galaxies, spikes and bleed
+  edges of saturated stars at a few degrees from the columns, streaks along the frame
+  edge, and the side of an edge-on galaxy. Four fixes are in this commit: short chains
+  must be continuous (before it, the same images gave up to 13.9 per trial); the search
+  runs three times and keeps what at least two runs find (#55); streaks shorter than
+  300 px touching a saturated pixel at any angle, and streaks along an image edge, are
+  dropped (#57); a streak must be narrow (#58). Against run 51616340286, the worst image
+  went from 0.80 to 0.34 and completeness at 4 sigma moved by at most 0.01 on any image.
+  What remains above 0.05 is on c4d_240403_012656 (0.27 to 0.34 from 1 sigma up): not
+  looked at yet, since that image is only reachable from the CI here.
 - **The bench itself, fixed before this run.** Step 2 sets aside what each detector finds
   before injection. The bench first recognised those streaks only by their ends; a real
   trail found again shorter, or a short artefact found again in another direction, was
