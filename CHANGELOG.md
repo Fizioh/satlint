@@ -26,6 +26,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The Hough detector keeps a streak only if it is narrow: 6 to 8 px away on each side,
   the level must be below half the level on it (edge-on galaxies and the edges of glows
   are not).
+- `satlint lint` matches a streak with a track within 20 arcseconds across it by default
+  (`--match-arcsec`), converted with the image scale, instead of 20 pixels: the same
+  tolerance on the sky for ZTF, DECam and HST. `--match-px` still gives pixels.
 
 ### Fixed
 

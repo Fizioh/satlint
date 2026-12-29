@@ -210,3 +210,12 @@ def test_lint_ignores_a_bleed_trail_when_the_header_gives_the_saturation(
         hdul[0].header["SATURATE"] = 5000.0
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["streaks"] == []
+
+
+def test_the_match_tolerance_is_in_arcseconds_by_default(image_on_satellite):
+    from satlint.fits import read_exposure
+    from satlint.run import match_tolerance_px
+
+    exposure = read_exposure(image_on_satellite)  # 3 arcsec per pixel
+    assert abs(match_tolerance_px(exposure) - 20.0 / 3.0) < 1e-6
+    assert abs(match_tolerance_px(exposure, 60.0) - 20.0) < 1e-6
