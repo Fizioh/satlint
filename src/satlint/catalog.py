@@ -40,7 +40,7 @@ COLUMNS = {
     "angle_diff_deg": "angle between the streak and the predicted track (deg)",
     "elements_source": "source of the orbital elements of the matched object",
     "elements_age_days": "age of those elements at mid-exposure (days)",
-    "sunlit": "matched object sunlit at mid-exposure",
+    "sunlit": "matched object sunlit when it crosses the image",
 }
 
 

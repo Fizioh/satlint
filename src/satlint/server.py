@@ -97,8 +97,8 @@ def create_server(root: str | Path = ".") -> MCPServer:
 
         Each track gives the NORAD id and name, entry and exit times, its segments in
         pixels, the source, epoch and age of the orbital elements, and whether the
-        satellite was sunlit at mid-exposure (a satellite in the Earth's shadow leaves no
-        trail).
+        satellite was sunlit when it crossed the image (a satellite in the Earth's shadow
+        leaves no trail).
         """
         exposure, elements, tracks = call(
             run.predict_image,
