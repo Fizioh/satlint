@@ -114,22 +114,21 @@ def predict(
     mid = exposure.mid
     sun = _sun_unit_vector(mid)
     i_mid = int(np.argmin(np.abs((times - mid).sec)))
-    scale_arcsec = pixel_scale_arcsec(exposure.wcs) if corridor else None
     tracks: list[Track] = []
+    scale_arcsec = pixel_scale_arcsec(exposure.wcs) if corridor else None
     for i in candidates:
         segments = _clip_track(exposure, ra[i], dec[i], sep[i], times, nx, ny)
         if not segments:
             continue
         es = elements[i]
-        age_days = es.age_days(mid)
-        half_width = corridor.half_width_arcsec(age_days) if corridor else None
+        half_width = corridor.half_width_arcsec(es.age_days(mid)) if corridor else None
         tracks.append(
             Track(
                 norad_id=es.norad_id,
                 name=es.name,
                 source=es.source,
                 elements_epoch=es.epoch,
-                elements_age_days=age_days,
+                elements_age_days=es.age_days(mid),
                 sunlit=_sunlit(gcrs_km[i, i_mid], sun),
                 segments=segments,
                 corridor_half_width_arcsec=half_width,
