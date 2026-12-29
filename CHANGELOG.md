@@ -12,16 +12,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Project scaffolding and community documentation.
 - `satlint-bench --summarize` prints the table for per-trial CSVs from several runs, and a
   Bench workflow runs the injection-recovery protocol, one job per image and brightness.
+- `satlint-bench --false-positives CSV` writes the ends of each false streak; the Bench
+  workflow keeps them as an artifact.
 - HST images: the observer is HST itself, followed with its own orbital elements.
 
 ### Changed
 
+- The Hough detector runs its random search three times and keeps the streaks that at
+  least two runs find: chance alignments that one run reports are dropped. About three
+  times slower.
+- The blind detectors also drop streaks shorter than 300 px that touch a saturated or
+  non-finite pixel at any angle, and streaks running along an image edge.
+- The Hough detector keeps a streak only if it is narrow: 6 to 8 px away on each side,
+  the level must be below half the level on it (edge-on galaxies and the edges of glows
+  are not).
 - `satlint lint` matches a streak with a track within 20 arcseconds across it by default
   (`--match-arcsec`), converted with the image scale, instead of 20 pixels: the same
   tolerance on the sky for ZTF, DECam and HST. `--match-px` still gives pixels.
 
 ### Fixed
 
+- `satlint-bench` no longer counts as a false positive a trail already in the image that a
+  detector finds again with other ends once a trail is injected: a streak within 20 px of
+  the line of one found before injection, or with both ends within 20 px of it, is set
+  aside, as the protocol says.
 - Images whose WCS keeps lookup-table distortions in other extensions (HST `_flc` files)
   are read with them, instead of failing with "no celestial WCS".
 - Downloads of orbital elements are retried once after a 502, 503 or 504 answer, as after a

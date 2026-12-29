@@ -14,10 +14,11 @@ It is built for observatories, survey teams, amateur astronomers and researchers
 the impact of satellite constellations on the night sky. It uses only public orbital
 elements and public archive images.
 
-> **Status: pre-alpha, not yet validated on real images.** `satlint predict` lists the
-> satellites expected to cross an image and their tracks in pixels; `satlint lint` detects the
-> streaks and matches them with those predictions. Both are tested on synthetic images and
-> orbits only; no accuracy figure is published until a validation report backs it (see
+> **Status: pre-alpha, validation under way.** `satlint predict` lists the satellites
+> expected to cross an image and their tracks in pixels; `satlint lint` detects the streaks
+> and matches them with those predictions. Both are tested on synthetic images and orbits,
+> and run on samples of real ZTF, DECam and HST images; the two validation reports are in
+> draft. No accuracy figure is published until a report backs it (see
 > [Measuring accuracy](#measuring-accuracy)).
 
 ## Commands and MCP tools
@@ -166,7 +167,9 @@ The Hough detector removes a smooth background (medians of 32-pixel blocks), kee
 nebulae and galaxies are not taken for streaks), joins the collinear pieces it
 finds, follows each line to where its signal starts and stops, and rejects rows of stars by
 asking for a continuous signal along the streak, also once pieces are joined, and, for a
-streak shorter than 150 px, along nearly all its length. It misses
+streak shorter than 150 px, along nearly all its length. Its search samples pixels at
+random, so it runs three times and keeps what at least two runs find. A streak must also be
+narrow: 6 to 8 pixels away on each side, the level is below half the level on it. It misses
 faint streaks: finding them along the predicted tracks is the job of the matched filter of
 `satlint lint`.
 
@@ -176,7 +179,12 @@ filter, the streaks that run along the detector rows or columns (within 2°) and
 saturation level (`SATURATE`), a saturated one. Bleed trails, diffraction spikes aligned
 with the detector, the row and column artifacts of saturated stars and bad columns look like
 that. A satellite trail is lost this way only if it is that close to a row or a column and
-also crosses a saturated star or a bad column. From Python, `satlint.detect.find("hough", data, saturation)` does the same.
+also crosses a saturated star or a bad column. For the blind detectors (not the matched
+filter), two more kinds of streak are dropped: those shorter than 300 pixels that pass that
+close to a pixel that is not sky, at any angle (spikes and halos of saturated stars), and
+those whose two ends lie within 15 pixels of the same side of the image (they run along the
+edge, where the background is estimated worst). From Python,
+`satlint.detect.find("hough", data, saturation)` does the same.
 
 The `mrt` detector runs findsat_mrt with its own checks (signal-to-noise ratio, width,
 persistence along the trail). The transform grows fast with the image size, so an image
@@ -262,6 +270,9 @@ measured on real trails in ZTF and DECam images under
 satlint-bench --detectors hough,mrt --peaks 0.5,1,2,4,8 --trials 200 --output rows.csv
 ```
 
+`--false-positives fp.csv` also writes where each false streak is (detector, brightness,
+trial, ends, signal-to-noise ratio), to look at them on the image.
+
 The uncertainty corridor will rest on how fast orbital elements lose accuracy with age. The
 `satlint-consistency` command measures it with the usual method: propagate older elements to
 the epoch of newer ones and compare, split into in-track, cross-track and radial errors.
@@ -282,7 +293,7 @@ validation report uses them.
 - Crowded fields and bright nebulae still give false streaks: short chains of stars or
   galaxies, filaments, the halos of the brightest stars. They are reported as unmatched.
 - No uncertainty corridor yet: a track is the nominal position from the elements.
-- No space-based observatories (HST) yet.
+- HST is the only telescope in orbit satlint knows.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
 - No radio frequency interference analysis (planned for a later phase).
 - No hosted service: everything runs locally.
@@ -318,9 +329,9 @@ Hugging Face, MCP server.
 | [IAU CPS SatChecker](https://satchecker.readthedocs.io) | historical orbital elements, independent check of predictions | used by `satlint.sources`, cached locally |
 | [CelesTrak](https://celestrak.org) GP and supplemental GP | current orbital elements, operator-based elements for Starlink | used by `satlint.sources`, cached locally |
 | [Space-Track.org](https://www.space-track.org) | last fallback for current orbital elements (free account, credentials from the environment only) | used by `satlint.sources`, cached locally |
-| [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | `scripts/ztf_sample.py` runs satlint on a small sample (`night` or `twilight`, chosen by position and time only) in the Archive sample workflow; reference trails planned |
-| [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | planned |
-| [DECam](https://astroarchive.noirlab.edu) (NOIRLab) | deep ground-based images | planned |
+| [ZTF](https://irsa.ipac.caltech.edu/Missions/ztf.html) (IRSA) | main reference images | `scripts/ztf_sample.py` runs satlint on a small sample (`night` or `twilight`, chosen by position and time only) in the Archive sample workflow; reference trails from `scripts/prediction_sample.py` |
+| [HST ACS](https://archive.stsci.edu) (MAST) | comparison with acstools | `_flc` files read, seen from HST; tried on one image |
+| [DECam](https://astroarchive.noirlab.edu) (NOIRLab) | deep ground-based images | `scripts/decam_sample.py` (first CCD of public `instcal` images) in the Archive sample workflow; in the injection-recovery and prediction samples |
 
 Downloaded data is never committed to this repository. Each source's licence, required
 attribution and usage limits are listed in [DATA_LICENSES.md](DATA_LICENSES.md).

@@ -14,6 +14,8 @@ Three steps, each written to files so that the next one can be checked and rerun
 3. Candidates are then checked by eye on their cutouts, and the answer (yes or no) is
    written in the ``by_eye`` column of ``candidates.tsv``.
 4. ``measure``: the tables of the report, from the candidates kept by eye.
+5. ``compare``: the check against SatChecker's field-of-view service, on the same reports.
+       python scripts/prediction_sample.py compare results
        python scripts/prediction_sample.py measure results/candidates.tsv --reports results
 """
 
@@ -26,6 +28,7 @@ import math
 import sys
 import time
 import urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 
 import decam_sample
@@ -37,13 +40,15 @@ from ztf_sample import USER_AGENT, _retry, lint_one
 # follow (quality flags clear). At most 200 images.
 ZTF_POSITIONS = [(18.0 * k, 10.0 if k % 2 == 0 else 40.0) for k in range(20)]
 ZTF_DATES_JD = [2460690.5 + 36.5 * i for i in range(10)]  # from 2025-01-15
-# DECam: 10 pointings and 5 dates, the first public instcal exposure of the 14 days that
-# follow. At most 50 images.
-DECAM_POSITIONS = [(36.0 * k, -10.0 if k % 2 == 0 else -40.0) for k in range(10)]
-DECAM_DATES = ["2025-02-01", "2025-04-15", "2025-06-27", "2025-09-08", "2025-11-20"]
+# DECam: one night a week in 2025 (50 nights from 2025-01-06), whatever the pointing: the
+# first public instcal exposure of each night. DECam points at survey fields, so a grid of
+# pointings finds almost nothing (tried on 2026-12-24: 0 images for 10 pointings x 5 dates).
+DECAM_NIGHTS = [(date(2025, 1, 6) + timedelta(days=7 * i)).isoformat() for i in range(50)]
 WINDOW_DAYS = 14
 
-GATE_ACROSS_PX = 200.0
+GATE_ACROSS_PX = 200.0  # protocol 1.0
+GATE_ACROSS_ARCSEC = 200.0  # protocol 1.1: the same gate on the sky, whatever the camera
+PROTOCOLS = ("1.0", "1.1")
 GATE_ANGLE_DEG = 2.0
 FIELDS = ["archive", "ra", "dec", "window_start", "image", "url", "obsdate"]
 CANDIDATE_FIELDS = [
@@ -93,47 +98,46 @@ def list_ztf() -> list[dict]:
 
 
 def list_decam() -> list[dict]:
-    from datetime import date, timedelta
+    from concurrent.futures import ThreadPoolExecutor
 
-    rows = []
-    for ra, dec in DECAM_POSITIONS:
-        for start in DECAM_DATES:
-            end = (date.fromisoformat(start) + timedelta(days=WINDOW_DAYS)).isoformat()
-            found = _retry(
-                lambda ra=ra, dec=dec, start=start, end=end: decam_sample.search(
-                    ra, dec, start, end
-                )
-            )
-            if not found:
-                continue
-            row = found[0]
-            rows.append(
-                {
-                    "archive": "decam",
-                    "ra": ra,
-                    "dec": dec,
-                    "window_start": start,
-                    "image": Path(row["archive_filename"]).name.removesuffix(".fits.fz"),
-                    "url": decam_sample.image_url(row),
-                    "obsdate": row["dateobs_center"],
-                }
-            )
-            print(rows[-1]["image"], flush=True)
-    return rows
+    def first(night):
+        found = _retry(lambda: decam_sample.search(None, None, night, night))
+        if not found:
+            return None
+        row = found[0]
+        name = Path(row["archive_filename"]).name.removesuffix(".fits.fz")
+        print(name, flush=True)
+        return {
+            "archive": "decam",
+            "ra": row["ra_center"],
+            "dec": row["dec_center"],
+            "window_start": night,
+            "image": name,
+            "url": decam_sample.image_url(row),
+            "obsdate": row["dateobs_center"],
+        }
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return [r for r in pool.map(first, DECAM_NIGHTS) if r is not None]
 
 
-def candidates(report: dict) -> list[dict]:
+def gate_px(protocol: str, scale_arcsec: float) -> float:
+    """The largest distance across a track for a candidate, in pixels of the image."""
+    return GATE_ACROSS_PX if protocol == "1.0" else GATE_ACROSS_ARCSEC / scale_arcsec
+
+
+def candidates(report: dict, across_px: float = GATE_ACROSS_PX) -> list[dict]:
     """The detected streaks with exactly one sunlit prediction near them (the gate)."""
     out = []
     tracks = [t for t in report["tracks"] if t["sunlit"]]
     for s in report["streaks"]:
-        near = [t for t in tracks if _near(s, t)]
+        near = [t for t in tracks if _near(s, t, across_px)]
         if len(near) == 1:
             out.append({"streak": s, "track": near[0]})
     return out
 
 
-def _near(s: dict, t: dict) -> bool:
+def _near(s: dict, t: dict, across_px: float = GATE_ACROSS_PX) -> bool:
     first, last = t["segments"][0], t["segments"][-1]
     tx0, ty0, tx1, ty1 = first["x0"], first["y0"], last["x1"], last["y1"]
     length = math.hypot(tx1 - tx0, ty1 - ty0)
@@ -146,7 +150,7 @@ def _near(s: dict, t: dict) -> bool:
     if min(d, 180.0 - d) > GATE_ANGLE_DEG:
         return False
     return all(
-        abs((x - tx0) * uy - (y - ty0) * ux) <= GATE_ACROSS_PX
+        abs((x - tx0) * uy - (y - ty0) * ux) <= across_px
         for x, y in ((s["x0"], s["y0"]), (s["x1"], s["y1"]))
     )
 
@@ -199,7 +203,7 @@ def offsets(report: dict, cand: dict) -> dict:
     }
 
 
-def measure(candidate_files: list[Path], reports_dirs: list[Path]) -> str:
+def measure(candidate_files: list[Path], reports_dirs: list[Path], protocol: str = "1.0") -> str:
     """The tables of the report, from the candidates kept by eye."""
     import numpy as np
 
@@ -213,7 +217,8 @@ def measure(candidate_files: list[Path], reports_dirs: list[Path]) -> str:
                 for d in reports_dirs
                 if (d / f"{c['image']}.json").exists()
             )
-            cand = candidates(report)[int(c["candidate"])]
+            across = gate_px(protocol, float(c["scale_arcsec"]))
+            cand = candidates(report, across)[int(c["candidate"])]
             o = offsets(report, cand)
             scale = float(c["scale_arcsec"])
             rows.append(
@@ -290,6 +295,146 @@ def _corridor(rows: list[dict]) -> list[str]:
     return lines
 
 
+SATCHECKER_FOV = "https://satchecker.cps.iau.org/fov/satellite-passes/"
+
+
+def satchecker_objects(report: dict, header_text: str, fetch=None) -> set[int]:
+    """The NORAD ids that SatChecker's field-of-view service puts inside the image during
+    the exposure, seen from the same site, from the same start time and for as long."""
+    import numpy as np
+    from astropy.io import fits
+    from astropy.time import Time
+    from astropy.wcs import WCS
+
+    wcs = WCS(fits.Header.fromstring(header_text, sep="\n")).celestial
+    ny, nx = report["shape"]
+    cra, cdec = (float(v) for v in wcs.pixel_to_world_values((nx - 1) / 2, (ny - 1) / 2))
+    cx, cy = wcs.pixel_to_world_values(np.array([-0.5, nx - 0.5]), np.array([-0.5, ny - 0.5]))
+    radius = max(_sep_deg(cra, cdec, float(x), float(y)) for x, y in zip(cx, cy, strict=True))
+    # SatChecker samples each object once a second and keeps the samples inside the
+    # circle: a satellite in low orbit can cross a small image between two samples, so the
+    # circle is widened by what it moves in a second, and the samples are joined below.
+    radius += FAST_MARGIN_DEG
+    site, exposure = report["site"], report["exposure"]
+    base = {
+        "latitude": site["lat_deg"],
+        "longitude": site["lon_deg"],
+        "elevation": site["height_m"],
+        "ra": cra,
+        "dec": cdec,
+        "fov_radius": radius,
+        "group_by": "satellite",
+        "async": "False",
+    }
+    start = Time(exposure["start"], scale="utc").jd
+    # SatChecker returns at most 1000 positions per request: the exposure is asked for in
+    # windows, each split again while its answer reaches that cap.
+    positions: dict[int, list[dict]] = {}
+    windows = [
+        (t, min(SATCHECKER_WINDOW_S, exposure["exptime_s"] - t))
+        for t in np.arange(0.0, exposure["exptime_s"], SATCHECKER_WINDOW_S)
+    ]
+    while windows:
+        t0, length = windows.pop(0)
+        params = {**base, "start_time_jd": start + t0 / 86400.0, "duration": length}
+        answer = (fetch or _fetch_json)(SATCHECKER_FOV, params)
+        data = answer.get("data", {})
+        if data.get("total_position_results", 0) >= SATCHECKER_CAP and length > 2:
+            windows[:0] = [(t0, length / 2), (t0 + length / 2, length / 2)]
+            continue
+        for sat in data.get("satellites", {}).values():
+            positions.setdefault(int(sat["norad_id"]), []).extend(sat["positions"])
+    answer = {
+        "data": {"satellites": {n: {"norad_id": n, "positions": p} for n, p in positions.items()}}
+    }
+    inside = set()
+    for sat in answer.get("data", {}).get("satellites", {}).values():
+        ra = np.array([p["ra"] for p in sat["positions"]], dtype=float)
+        dec = np.array([p["dec"] for p in sat["positions"]], dtype=float)
+        order = np.argsort([p["julian_date"] for p in sat["positions"]])
+        x, y = wcs.world_to_pixel_values(ra[order], dec[order])
+        box = (-0.5, nx - 0.5, -0.5, ny - 0.5)
+        if np.any((x >= box[0]) & (x <= box[1]) & (y >= box[2]) & (y <= box[3])) or any(
+            _crosses(x[i], y[i], x[i + 1], y[i + 1], *box) for i in range(len(x) - 1)
+        ):
+            inside.add(int(sat["norad_id"]))
+    return inside
+
+
+SATCHECKER_CAP = 1000  # positions per answer, as SatChecker documents
+SATCHECKER_WINDOW_S = 60.0
+FAST_MARGIN_DEG = 2.0  # more than a satellite in low orbit moves in a second, seen from the ground
+
+
+def _crosses(x0, y0, x1, y1, xmin, xmax, ymin, ymax) -> bool:
+    """Whether the segment from (x0, y0) to (x1, y1) meets the rectangle (Liang-Barsky)."""
+    t0, t1 = 0.0, 1.0
+    dx, dy = x1 - x0, y1 - y0
+    for p, q in ((-dx, x0 - xmin), (dx, xmax - x0), (-dy, y0 - ymin), (dy, ymax - y0)):
+        if p == 0:
+            if q < 0:
+                return False
+            continue
+        r = q / p
+        if p < 0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return False
+    return True
+
+
+def _sep_deg(ra1, dec1, ra2, dec2) -> float:
+    r1, d1, r2, d2 = (math.radians(v) for v in (ra1, dec1, ra2, dec2))
+    h = math.sin((d2 - d1) / 2) ** 2 + math.cos(d1) * math.cos(d2) * math.sin((r2 - r1) / 2) ** 2
+    return math.degrees(2 * math.asin(math.sqrt(min(1.0, h))))
+
+
+def _fetch_json(url: str, params: dict) -> dict:
+    import urllib.parse
+
+    request = urllib.request.Request(
+        f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": USER_AGENT}
+    )
+    with urllib.request.urlopen(request, timeout=300) as response:
+        return json.load(response)
+
+
+def compare(reports_dirs: list[Path], fetch=None) -> str:
+    """The check of the protocol: objects predicted by satlint, by SatChecker, by both."""
+    both = only_satlint = only_satchecker = images = 0
+    for d in reports_dirs:
+        for path in sorted(d.glob("*.json")):
+            if path.name == "summary.json":
+                continue
+            report = json.loads(path.read_text())
+            header = path.with_suffix(".header.txt")
+            if not header.exists():
+                continue
+            mine = {t["norad_id"] for t in report["tracks"]}
+            theirs = _retry(lambda r=report, h=header: satchecker_objects(r, h.read_text(), fetch))
+            images += 1
+            both += len(mine & theirs)
+            only_satlint += len(mine - theirs)
+            only_satchecker += len(theirs - mine)
+    total = both + only_satlint + only_satchecker
+    share = f"{both / total:.3f}" if total else "-"
+    return "\n".join(
+        [
+            f"Images compared: {images}",
+            "",
+            "| Objects predicted by | Count |",
+            "| --- | --- |",
+            f"| both | {both} |",
+            f"| satlint only | {only_satlint} |",
+            f"| SatChecker only | {only_satchecker} |",
+            "",
+            f"Share predicted by both: {share} (expected at least 0.98).",
+        ]
+    )
+
+
 def cutout(fits_path: Path, hdu: int, cand: dict, out: Path) -> None:
     """A PNG of the streak with the predicted track drawn beside it (offset 30 px, so that
     the trail itself stays visible), for the check by eye."""
@@ -341,7 +486,7 @@ def _download(url: str) -> bytes:
         return response.read()
 
 
-def run(images: Path, out: Path, part: str) -> int:
+def run(images: Path, out: Path, part: str, protocol: str = "1.0") -> int:
     k, n = (int(v) for v in part.split("/"))
     rows = list(csv.DictReader(images.open(), delimiter="\t"))
     rows = rows[k - 1 :: n]  # one image in n, so every part spreads over dates and sky
@@ -359,7 +504,7 @@ def run(images: Path, out: Path, part: str) -> int:
             if "error" not in entry:
                 report = json.loads((out / f"{name}.json").read_text())
                 scale = pixel_scale_arcsec(fits_path, hdu)
-                for i, cand in enumerate(candidates(report)):
+                for i, cand in enumerate(candidates(report, gate_px(protocol, scale))):
                     png = out / f"{name}_candidate{i}.png"
                     cutout(fits_path, hdu, cand, png)
                     t = cand["track"]
@@ -400,14 +545,21 @@ def main(argv=None) -> int:
     p.add_argument("images", type=Path)
     p.add_argument("--out", type=Path, default=Path("results"))
     p.add_argument("--part", default="1/1", help="k/n: run one image in n, starting at the k-th")
+    p.add_argument("--protocol", choices=PROTOCOLS, default="1.0", help="version of the gate")
     p = sub.add_parser("measure")
     p.add_argument("candidates", type=Path, nargs="+", help="candidates.tsv files, by_eye filled")
     p.add_argument(
         "--reports", type=Path, nargs="+", required=True, help="folders of the JSON reports"
     )
+    p.add_argument("--protocol", choices=PROTOCOLS, default="1.0", help="version of the gate")
+    p = sub.add_parser("compare")
+    p.add_argument("reports", type=Path, nargs="+", help="folders of the JSON reports of run")
     args = parser.parse_args(argv)
+    if args.command == "compare":
+        print(compare(args.reports))
+        return 0
     if args.command == "measure":
-        print(measure(args.candidates, args.reports))
+        print(measure(args.candidates, args.reports, args.protocol))
         return 0
     if args.command == "list":
         rows = list_ztf() if args.archive == "ztf" else list_decam()
@@ -417,7 +569,7 @@ def main(argv=None) -> int:
             writer.writerows(rows)
         print(f"{len(rows)} images listed on {time.strftime('%Y-%m-%d')}")
         return 0
-    return run(args.images, args.out, args.part)
+    return run(args.images, args.out, args.part, args.protocol)
 
 
 if __name__ == "__main__":

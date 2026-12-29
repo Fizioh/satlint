@@ -74,3 +74,40 @@ def test_summarize_combines_runs(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "| hough | 6 | 2 |" in out and "| hough | 8 | 2 |" in out
     assert main(["--summarize", str(tmp_path / "missing.csv")]) == 2
+
+
+def test_a_trail_already_in_the_image_found_again_with_other_ends_is_not_a_false_positive():
+    from satlint.bench import _already
+    from satlint.detect import Streak
+
+    before = Streak(2808, 1, 3071, 1018, 50.0, "hough")  # a real trail, 1051 px
+    shorter = Streak(2940, 483, 3071, 1007, 50.0, "hough")  # the same trail, found shorter
+    other = Streak(523, 2399, 513, 2478, 20.0, "hough")
+    assert _already(shorter, before)  # about 7 px off the first line
+    assert not _already(other, before)
+
+
+def test_a_short_artefact_found_again_with_another_direction_is_not_a_false_positive():
+    from satlint.bench import _already
+    from satlint.detect import Streak
+
+    before = Streak(2088, 243, 2121, 319, 20.0, "hough")  # 83 px, at about 66 degrees
+    again = Streak(2093, 244, 2130, 330, 20.0, "hough")  # the same place, another direction
+    elsewhere = Streak(2093, 600, 2130, 690, 20.0, "hough")
+    assert _already(again, before)
+    assert not _already(elsewhere, before)
+
+
+def test_false_streaks_are_written_with_their_ends(tmp_path):
+    import csv
+
+    image = np.random.default_rng(0).normal(0.0, 1.0, (200, 300))
+    fps: list[dict] = []
+    rows = run(image, detectors=["hough"], peaks=[6.0], trials=2, false_positives=fps)
+    assert sum(r["false_positives"] for r in rows) == len(fps)
+    out = tmp_path / "fp.csv"
+    args = ["--size", "150,200", "--peaks", "6", "--trials", "2", "--false-positives", str(out)]
+    assert main(args) == 0
+    with out.open() as fh:
+        header = next(csv.reader(fh))
+    assert header == ["detector", "peak_sigma", "trial", "x0", "y0", "x1", "y1", "length_px", "snr"]

@@ -142,9 +142,13 @@ def run(
     trials: int,
     seed: int = 0,
     saturation: float | None = None,
+    false_positives: list[dict] | None = None,
 ) -> list[dict]:
     """One row per trial and detector, each run the way ``satlint lint`` runs it
-    (:func:`satlint.detect.find`, with the image's saturation level)."""
+    (:func:`satlint.detect.find`, with the image's saturation level).
+
+    When ``false_positives`` is a list, each false streak is appended to it (detector,
+    brightness, trial, ends, length, signal-to-noise ratio), for the error analysis."""
     if trials < 1 or not peaks:
         raise ValueError("at least one trial and one brightness are needed")
     image = np.asarray(image, dtype=float)
@@ -174,8 +178,23 @@ def run(
                     s
                     for s in found
                     if not on_line(s, trail, tol)
-                    and not any(_same(s, b) for b in before.get(name, []))
+                    and not any(_already(s, b) for b in before.get(name, []))
                 ]
+                if false_positives is not None:
+                    false_positives.extend(
+                        {
+                            "detector": name,
+                            "peak_sigma": peak,
+                            "trial": k,
+                            "x0": round(s.x0, 1),
+                            "y0": round(s.y0, 1),
+                            "x1": round(s.x1, 1),
+                            "y1": round(s.y1, 1),
+                            "length_px": round(s.length_px, 1),
+                            "snr": round(s.snr, 1),
+                        }
+                        for s in new
+                    )
                 rows.append(
                     {
                         "detector": name,
@@ -191,10 +210,31 @@ def run(
     return rows
 
 
-def _same(a: Streak, b: Streak) -> bool:
-    return math.dist((a.x0, a.y0), (b.x0, b.y0)) + math.dist((a.x1, a.y1), (b.x1, b.y1)) < 20 or (
-        math.dist((a.x0, a.y0), (b.x1, b.y1)) + math.dist((a.x1, a.y1), (b.x0, b.y0)) < 20
-    )
+ALREADY_PX = 20.0  # a streak found again within 20 px across the line of the first one
+
+
+def _already(s: Streak, b: Streak, tol_px: float = ALREADY_PX) -> bool:
+    """Whether ``s`` is ``b`` found again, ``b`` being a streak found before any trail was
+    injected (step 2 of the protocol): ``s`` lies on the line of ``b``, or both its ends
+    are within ``tol_px`` of ``b`` itself.
+
+    A trail already in the image is often found again with other ends once a trail is
+    injected (shorter, or cut where the new trail crosses it), and a short artefact (the
+    edge of a star, a bleed) with another direction: it is still what was there before,
+    not a false positive.
+    """
+    if b.length_px == 0:
+        return False
+    if on_line(s, Trail(b.x0, b.y0, b.x1, b.y1, 0.0), tol_px):
+        return True
+    return all(_to_segment(x, y, b) <= tol_px for x, y in ((s.x0, s.y0), (s.x1, s.y1)))
+
+
+def _to_segment(x: float, y: float, b: Streak) -> float:
+    """Distance from a point to the segment ``b``."""
+    dx, dy = b.x1 - b.x0, b.y1 - b.y0
+    t = max(0.0, min(1.0, ((x - b.x0) * dx + (y - b.y0) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(x - (b.x0 + t * dx), y - (b.y0 + t * dy))
 
 
 def read_rows(path: Path) -> list[dict]:
@@ -279,6 +319,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--size", default="512,512", help="noise image size ROWS,COLS")
     parser.add_argument("--output", type=Path, help="also write one row per trial (CSV)")
     parser.add_argument(
+        "--false-positives",
+        type=Path,
+        metavar="CSV",
+        help="also write one row per false streak: where it is, for the error analysis",
+    )
+    parser.add_argument(
         "--summarize",
         type=Path,
         nargs="+",
@@ -315,6 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             saturation = None
         peaks = [float(v) for v in args.peaks.split(",")]
         names = [v.strip() for v in args.detectors.split(",") if v.strip()]
+        false_positives: list[dict] = []
         rows = run(
             image,
             detectors=names,
@@ -322,6 +369,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             trials=args.trials,
             seed=args.seed,
             saturation=float(saturation) if saturation is not None else None,
+            false_positives=false_positives,
         )
     except (OSError, ValueError, StopIteration, RuntimeError) as exc:
         print(f"satlint-bench: {exc}", file=sys.stderr)
@@ -331,6 +379,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
+    if args.false_positives:
+        fields = ["detector", "peak_sigma", "trial", "x0", "y0", "x1", "y1", "length_px", "snr"]
+        with args.false_positives.open("w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(false_positives)
     print(to_markdown(summary(rows)))
     return 0
 

@@ -188,3 +188,55 @@ def test_a_short_chain_of_stars_is_not_a_streak_but_a_short_trail_is():
     for image, expected in ((chain, False), (trail, True)):
         clean, std = subtract_local_background(image)
         assert _continuous(clean, std, line) is expected
+
+
+def test_streaks_agree_when_the_shorter_lies_on_the_longer():
+    from satlint.detect import _agree
+
+    long_ = Streak(0, 0, 1000, 0, 20.0, "hough")
+    assert _agree(Streak(200, 5, 600, -3, 20.0, "hough"), long_)
+    assert _agree(long_, Streak(200, 5, 600, -3, 20.0, "hough"))
+    assert not _agree(Streak(200, 50, 600, 50, 20.0, "hough"), long_)
+
+
+def test_a_clear_trail_is_found_by_every_run():
+    image = add_streak(noisy_image(), 40, 60, 560, 330, peak=60.0)
+    one = hough(image, runs=1)
+    three = hough(image, runs=3)
+    assert three and len(three) <= len(one)
+    assert max(s.length_px for s in three) > 400
+
+
+def test_short_streaks_touching_a_bad_pixel_are_dropped_at_any_angle():
+    from satlint.detect import drop_artifacts
+
+    bad = np.zeros((400, 400), bool)
+    bad[200, 200] = True
+    short = Streak(150, 150, 250, 250, 20.0, "hough")  # 141 px, 45 degrees, through it
+    long_ = Streak(0, 0, 399, 399, 20.0, "hough")  # 564 px, same line
+    elsewhere = Streak(0, 300, 100, 390, 20.0, "hough")
+    assert drop_artifacts([short, long_, elsewhere], bad) == [short, long_, elsewhere]
+    assert drop_artifacts([short, long_, elsewhere], bad, short_px=300) == [long_, elsewhere]
+
+
+def test_streaks_along_an_image_edge_are_dropped():
+    from satlint.detect import drop_along_edges
+
+    left = Streak(2, 10, 9, 260, 30.0, "hough")
+    top = Streak(100, 495, 400, 490, 30.0, "hough")
+    across = Streak(2, 10, 480, 300, 30.0, "hough")  # starts at the edge, leaves it
+    corner = Streak(3, 3, 300, 2, 30.0, "hough")  # along the bottom edge
+    assert drop_along_edges([left, top, across, corner], (500, 500)) == [across]
+
+
+def test_a_wide_elongated_blob_is_not_a_streak():
+    from satlint.detect import _narrow
+
+    clean = np.zeros((300, 300))
+    trail = add_streak(clean.copy(), 20, 150, 280, 150, peak=50.0)
+    blob = add_streak(clean.copy(), 100, 150, 200, 150, peak=50.0, width_sigma=12.0)
+    on_trail = Streak(20, 150, 280, 150, 40.0, "hough")
+    blob_edge = Streak(100, 140, 200, 140, 40.0, "hough")  # along its side, as Hough does
+    assert _narrow(trail, 10.0, on_trail)
+    assert not _narrow(blob, 10.0, blob_edge)
+    assert not _narrow(blob, 10.0, Streak(100, 150, 200, 150, 40.0, "hough"))
