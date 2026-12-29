@@ -29,6 +29,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The illumination flag of a predicted track is the one at the time the satellite crosses
+  the image, instead of the one at mid-exposure: in a long exposure the two can differ, and
+  a sunlit satellite was then reported in the Earth's shadow, or the reverse.
 - `satlint-bench` no longer counts as a false positive a trail already in the image that a
   detector finds again with other ends once a trail is injected: a streak within 20 px of
   the line of one found before injection, or with both ends within 20 px of it, is set

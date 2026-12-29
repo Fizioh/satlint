@@ -5,7 +5,7 @@ from astropy.wcs import WCS
 from skyfield.api import EarthSatellite, load, wgs84
 
 from satlint.fits import PALOMAR, Exposure
-from satlint.predict import _sunlit, _topocentric, predict
+from satlint.predict import _sun_unit_vector, _sunlit, _topocentric, predict
 
 from .conftest import make_header
 from .orbits import synthetic_elements
@@ -132,6 +132,35 @@ def test_invalid_step(pass_start):
 )
 def test_cylindrical_shadow(position_km, lit):
     assert _sunlit(np.array(position_km), np.array([1.0, 0.0, 0.0])) is lit
+
+
+def _shadow_change(elements, into_shadow):
+    """A time on 2026-03-01 when the satellite enters the Earth's shadow, or leaves it."""
+    times = Time("2026-03-01T00:00:00", scale="utc") + TimeDelta(
+        np.arange(0.0, 4 * 3600, 10.0), format="sec"
+    )
+    _, _, gcrs_km = _topocentric(_exposure(0.0, 0.0, times[0]), [elements], times)
+    sun = _sun_unit_vector(times[len(times) // 2])  # it moves by 0.2 degree in four hours
+    lit = np.array([_sunlit(r, sun) for r in gcrs_km[0]])
+    change = lit[:-1] & ~lit[1:] if into_shadow else ~lit[:-1] & lit[1:]
+    assert change.any(), "the synthetic orbit does not cross the shadow boundary"
+    return times[int(np.argmax(change))]
+
+
+@pytest.mark.parametrize("into_shadow", [True, False])
+def test_illumination_is_the_one_when_the_satellite_crosses_the_image(into_shadow):
+    # A 15 minute exposure. The satellite crosses the image in its first half minute, two
+    # minutes before it enters the shadow (or leaves it): at mid-exposure it is on the
+    # other side of the shadow boundary, and that is not what the trail saw.
+    change = _shadow_change(SAT, into_shadow)
+    start = change - TimeDelta(120, format="sec")
+    ra, dec = _radec_at(SAT, start + TimeDelta(15, format="sec"))
+    exp = _exposure(ra, dec, start, exptime=900.0)
+    (track,) = predict(exp, [SAT])
+    assert (change - track.leaves).sec > 60
+    _, _, gcrs_km = _topocentric(exp, [SAT], exp.mid + TimeDelta([0.0], format="sec"))
+    assert _sunlit(gcrs_km[0, 0], _sun_unit_vector(exp.mid)) is not into_shadow
+    assert track.sunlit is into_shadow
 
 
 def test_from_an_observatory_in_orbit_the_direction_matches_skyfield(pass_start):

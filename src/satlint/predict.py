@@ -11,6 +11,10 @@ its own orbital elements, from the same catalogue, at the same times.
 Known simplifications, small compared with the error of public orbital elements:
 geometric directions (no annual aberration correction), a cylindrical Earth shadow for the
 illumination flag, and the exposure taken as a single continuous interval.
+
+The illumination flag is the one at the time the satellite crosses the image, not at
+mid-exposure: in a long exposure the satellite can be on the other side of the shadow
+boundary by then.
 """
 
 from __future__ import annotations
@@ -65,7 +69,7 @@ class Track:
     source: str
     elements_epoch: Time
     elements_age_days: float  # at mid-exposure; positive when the elements are older
-    sunlit: bool  # at mid-exposure, cylindrical shadow model
+    sunlit: bool  # when it crosses the image, cylindrical shadow model
     segments: list[Segment] = field(default_factory=list)
 
     @property
@@ -102,8 +106,8 @@ def predict(
     candidates = np.nonzero(closest <= radius + np.nan_to_num(step_motion))[0]
 
     mid = exposure.mid
-    sun = _sun_unit_vector(mid)
-    i_mid = int(np.argmin(np.abs((times - mid).sec)))
+    sun = _sun_unit_vector(mid)  # it moves by 0.01 degree in a quarter of an hour
+    elapsed_s = (times - exposure.start).sec
     tracks: list[Track] = []
     for i in candidates:
         segments = _clip_track(exposure, ra[i], dec[i], sep[i], times, nx, ny)
@@ -117,7 +121,7 @@ def predict(
                 source=es.source,
                 elements_epoch=es.epoch,
                 elements_age_days=es.age_days(mid),
-                sunlit=_sunlit(gcrs_km[i, i_mid], sun),
+                sunlit=_sunlit(gcrs_km[i, _crossing_index(exposure, elapsed_s, segments)], sun),
                 segments=segments,
             )
         )
@@ -243,6 +247,13 @@ def _clip(x0, y0, x1, y1, xmin, xmax, ymin, ymax):
         if u0 > u1:
             return None
     return u0, u1
+
+
+def _crossing_index(exposure: Exposure, elapsed_s: np.ndarray, segments: list[Segment]) -> int:
+    """The sample nearest to the middle of the time the track spends in the image."""
+    enters_s = (segments[0].t0 - exposure.start).sec
+    leaves_s = (segments[-1].t1 - exposure.start).sec
+    return int(np.argmin(np.abs(elapsed_s - (enters_s + leaves_s) / 2)))
 
 
 def _sun_unit_vector(t: Time) -> np.ndarray:
