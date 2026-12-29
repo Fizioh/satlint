@@ -15,6 +15,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `satlint-bench --false-positives CSV` writes the ends of each false streak; the Bench
   workflow keeps them as an artifact.
 - HST images: the observer is HST itself, followed with its own orbital elements.
+- `satlint predict --corridor FILE` (and `predict(..., corridor=...)`) gives each track the
+  half-width of its uncertainty corridor across the track, in arcseconds and pixels, from
+  the age of its elements and a table of widths by age that the caller gives. No widths
+  ship with satlint.
 
 ### Changed
 

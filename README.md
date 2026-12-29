@@ -29,8 +29,9 @@ elements and public archive images.
 | `lint` / `lint_image` | a FITS image | the detected streaks, each matched to a known object or flagged as unmatched, the predicted tracks not detected, and a mask of the streaks | available (Hough and findsat_mrt detectors) |
 | `query_catalog` | a sky position and radius, a constellation or an archive | catalogued streaks | planned (v0.4) |
 
-The uncertainty corridor of each predicted track, from the age of the elements, is planned
-for v0.1.
+`predict --corridor FILE` adds the uncertainty corridor of each track, from the age of the
+elements and a table of widths that you give. satlint ships no widths yet: they wait for
+the prediction report (see [Measuring accuracy](#measuring-accuracy)).
 
 ## Try it in one command
 
@@ -60,6 +61,12 @@ demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects che
 - `--png FILE` also draws the image with the predicted tracks, to check them by eye
   (orange: sunlit, blue: in the Earth's shadow); it needs the `plot` extra
   (`pip install "satlint[plot]"`).
+- `--corridor FILE` gives each track its uncertainty corridor: the half-width across the
+  track, in arcseconds and in pixels, for the age of its elements. `FILE` is a CSV table
+  with the columns `age_min_days`, `age_max_days` and `half_width_arcsec`; a track takes
+  the row whose bin holds the absolute age of its elements
+  (`age_min_days <= |age| < age_max_days`), and has no corridor when no row does. satlint
+  ships no widths: until the prediction report publishes measured ones, the table is yours.
 - `--json` prints the full result, `--hdu N` picks an extension, `--step S` sets the sampling
   step in seconds (default 1). Input errors exit with status 2 and a message.
 - HST images are seen from HST: satlint follows the telescope with its own orbital elements
@@ -223,7 +230,9 @@ trail left by a rocket body is therefore reported as unmatched.
 `satlint predict --json` returns the image, exposure and site it used, the number of objects
 checked, and for each track: NORAD id, name, illumination flag, entry and exit times, length
 in pixels, the source, epoch and age (days, positive when older than the exposure) of the
-elements, and the segments in pixels.
+elements, the segments in pixels, and `corridor`: the half-width of the uncertainty corridor
+in arcseconds and in pixels, or null without `--corridor` or when the table does not cover
+the age of the elements.
 
 `satlint lint --json` returns the same fields, the detector used, each detected streak (ends
 in pixels, length, signal-to-noise ratio, status `matched` or `unmatched`, and for a match the
@@ -291,7 +300,9 @@ validation report uses them.
   above the noise, and the matched filter only searches along predicted tracks.
 - Crowded fields and bright nebulae still give false streaks: short chains of stars or
   galaxies, filaments, the halos of the brightest stars. They are reported as unmatched.
-- No uncertainty corridor yet: a track is the nominal position from the elements.
+- No corridor widths yet: `predict --corridor` needs a table of widths, and satlint ships
+  none until the prediction report backs them. Without it, a track is the nominal position
+  from the elements.
 - HST is the only telescope in orbit satlint knows.
 - No detection of unknown objects beyond flagging trails that no known satellite explains.
 - No radio frequency interference analysis (planned for a later phase).

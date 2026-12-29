@@ -32,6 +32,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_inputs(predict)
     predict.add_argument(
+        "--corridor",
+        type=Path,
+        metavar="FILE",
+        help="CSV table of corridor half-widths by element age (columns age_min_days, "
+        "age_max_days, half_width_arcsec): gives each track its uncertainty corridor "
+        "across the track; satlint ships no widths",
+    )
+    predict.add_argument(
         "--png",
         type=Path,
         metavar="FILE",
@@ -125,7 +133,12 @@ def _inputs(args: argparse.Namespace):
     from satlint.run import predict_image
 
     return predict_image(
-        args.image, hdu=args.hdu, site=args.site, elements_file=args.elements, step_s=args.step
+        args.image,
+        hdu=args.hdu,
+        site=args.site,
+        elements_file=args.elements,
+        step_s=args.step,
+        corridor_file=getattr(args, "corridor", None),  # an option of predict only
     )
 
 
@@ -230,10 +243,16 @@ def _print_table(exposure, n_elements: int, tracks) -> None:
         return
     print(f"{'NORAD':>6}  {'name':<24} {'lit':<4} {'enters (UTC)':<23} {'px':>6}  elements")
     for t in tracks:
+        corridor = ""
+        if t.corridor_half_width_arcsec is not None:
+            corridor = (
+                f", corridor +/-{t.corridor_half_width_arcsec:g} arcsec "
+                f"({t.corridor_half_width_px:.0f} px)"
+            )
         print(
             f"{t.norad_id:>6}  {t.name[:24]:<24} {'yes' if t.sunlit else 'no':<4} "
             f"{t.enters.isot:<23} {t.length_px:>6.0f}  "
-            f"{t.source}, {t.elements_age_days:+.1f} d"
+            f"{t.source}, {t.elements_age_days:+.1f} d{corridor}"
         )
 
 
