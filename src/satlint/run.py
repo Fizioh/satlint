@@ -26,20 +26,27 @@ def predict_image(
     site: str | None = None,
     elements_file: str | Path | None = None,
     step_s: float = 1.0,
+    corridor_file: str | Path | None = None,
 ):
-    """The exposure, the orbital elements used and the predicted tracks."""
+    """The exposure, the orbital elements used and the predicted tracks.
+
+    ``corridor_file`` is a table of corridor half-widths by element age (see
+    ``satlint.corridor``); without it the tracks have no corridor.
+    """
     from satlint import sources
+    from satlint.corridor import read_corridor_table
     from satlint.elements import parse_tle
     from satlint.fits import read_exposure
     from satlint.predict import predict
 
+    corridor = read_corridor_table(corridor_file) if corridor_file else None
     exposure = read_exposure(image, hdu=hdu, site=parse_site(site) if site else None)
     if elements_file:
         path = Path(elements_file)
         elements = parse_tle(path.read_text(), source=f"file:{path.name}")
     else:
         elements = sources.elements_for(exposure.mid)
-    return exposure, elements, predict(exposure, elements, step_s=step_s)
+    return exposure, elements, predict(exposure, elements, step_s=step_s, corridor=corridor)
 
 
 def lint_image(
@@ -126,6 +133,7 @@ def prediction_report(exposure, n_elements: int, tracks) -> dict:
                     "epoch": t.elements_epoch.isot,
                     "age_days": round(t.elements_age_days, 3),
                 },
+                "corridor": _corridor_report(t),
                 "segments": [
                     {
                         "x0": round(s.x0, 2),
@@ -140,6 +148,15 @@ def prediction_report(exposure, n_elements: int, tracks) -> dict:
             }
             for t in tracks
         ],
+    }
+
+
+def _corridor_report(track) -> dict | None:
+    if track.corridor_half_width_arcsec is None:
+        return None
+    return {
+        "half_width_arcsec": round(track.corridor_half_width_arcsec, 2),
+        "half_width_px": round(track.corridor_half_width_px, 2),
     }
 
 

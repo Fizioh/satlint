@@ -27,6 +27,7 @@ from sgp4.api import SatrecArray
 from skyfield.api import load, wgs84
 from skyfield.sgp4lib import TEME
 
+from satlint.corridor import CorridorTable, pixel_scale_arcsec
 from satlint.elements import ElementSet
 from satlint.fits import Exposure
 
@@ -67,6 +68,10 @@ class Track:
     elements_age_days: float  # at mid-exposure; positive when the elements are older
     sunlit: bool  # at mid-exposure, cylindrical shadow model
     segments: list[Segment] = field(default_factory=list)
+    # Half-width of the uncertainty corridor across the track, for the age of the elements;
+    # None without a table of widths, or when the table does not cover that age.
+    corridor_half_width_arcsec: float | None = None
+    corridor_half_width_px: float | None = None
 
     @property
     def length_px(self) -> float:
@@ -85,8 +90,13 @@ def predict(
     exposure: Exposure,
     elements: Sequence[ElementSet],
     step_s: float = 1.0,
+    corridor: CorridorTable | None = None,
 ) -> list[Track]:
-    """Tracks of the satellites that cross the image during the exposure, by entry time."""
+    """Tracks of the satellites that cross the image during the exposure, by entry time.
+
+    ``corridor`` gives each track the half-width of its uncertainty corridor, from the age
+    of its elements.
+    """
     if not elements:
         return []
     times = _sample_times(exposure, step_s)
@@ -104,21 +114,26 @@ def predict(
     mid = exposure.mid
     sun = _sun_unit_vector(mid)
     i_mid = int(np.argmin(np.abs((times - mid).sec)))
+    scale_arcsec = pixel_scale_arcsec(exposure.wcs) if corridor else None
     tracks: list[Track] = []
     for i in candidates:
         segments = _clip_track(exposure, ra[i], dec[i], sep[i], times, nx, ny)
         if not segments:
             continue
         es = elements[i]
+        age_days = es.age_days(mid)
+        half_width = corridor.half_width_arcsec(age_days) if corridor else None
         tracks.append(
             Track(
                 norad_id=es.norad_id,
                 name=es.name,
                 source=es.source,
                 elements_epoch=es.epoch,
-                elements_age_days=es.age_days(mid),
+                elements_age_days=age_days,
                 sunlit=_sunlit(gcrs_km[i, i_mid], sun),
                 segments=segments,
+                corridor_half_width_arcsec=half_width,
+                corridor_half_width_px=None if half_width is None else half_width / scale_arcsec,
             )
         )
     tracks.sort(key=lambda tr: tr.enters.jd)
