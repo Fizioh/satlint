@@ -58,7 +58,7 @@ DECam image was listed or opened. Of the 50 nights, 36 had a public exposure. Li
 
 Both listings are kept. The grid:
 <https://github.com/Fizioh/satlint/actions/runs/51579126624> (`main` at
-5cd60100ad16690515eeb17fe46d753dda24992d), whose log ends with
+5cd60100ad16690515eeb17fe46d753dda24992d), whose listing step ends with
 `0 images listed on 2026-12-24` and whose artifact `prediction-images-decam` has no row.
 The 36 images: <https://github.com/Fizioh/satlint/actions/runs/51593156345> (`main` at
 57fdc26928218811fa42597a40a0188204dd1825), whose artifact `prediction-images-decam` is the
