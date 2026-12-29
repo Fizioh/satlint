@@ -1,3 +1,4 @@
+import csv
 import json
 
 import pytest
@@ -18,6 +19,8 @@ from .test_predict import SAT, _exposure, _radec_at
 
 # Synthetic widths, chosen for the tests only: they are not a measurement.
 TABLE = "age_min_days,age_max_days,half_width_arcsec\n0,1,45\n1,2,90\n"
+# A field longer than the csv module accepts: reading it raises csv.Error.
+TOO_LONG = "9" * (csv.field_size_limit() + 1)
 
 
 @pytest.fixture
@@ -64,6 +67,16 @@ def test_read_table(table_file):
         (
             "age_min_days,age_max_days,half_width_arcsec\n0,2,45\n1,3,90\n",
             "line 3: the age bin overlaps",
+        ),
+        pytest.param(
+            TABLE + f"2,3,{TOO_LONG}\n",
+            "line 4: field larger than field limit",
+            id="row that csv cannot parse",
+        ),
+        pytest.param(
+            f"age_min_days,age_max_days,half_width_arcsec,{TOO_LONG}\n0,1,45\n",
+            "line 1: field larger than field limit",
+            id="header that csv cannot parse",
         ),
     ],
 )
@@ -126,3 +139,7 @@ def test_cli_unreadable_table_exits_with_2(image_on_satellite, elements_file, ta
     args = ["predict", str(image_on_satellite), "--elements", str(elements_file)]
     assert main([*args, "--corridor", str(bad)]) == 2
     assert "corridor.csv, line 2: half_width_arcsec" in capsys.readouterr().err
+
+    bad = table_file(TABLE + f"2,3,{TOO_LONG}\n")
+    assert main([*args, "--corridor", str(bad)]) == 2
+    assert "corridor.csv, line 4: field larger than field limit" in capsys.readouterr().err

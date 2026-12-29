@@ -51,24 +51,29 @@ def read_corridor_table(path: str | Path) -> CorridorTable:
     rows: list[tuple[int, float, float, float]] = []
     with path.open(newline="") as f:
         reader = csv.DictReader(f)
-        missing = [c for c in COLUMNS if c not in (reader.fieldnames or [])]
-        if missing:
-            raise CorridorTableError(f"{path}: no column {', '.join(missing)}")
-        for record in reader:
-            line = reader.line_num
-            try:
-                low, high, width = (float(record[c]) for c in COLUMNS)
-            except (TypeError, ValueError) as exc:
-                raise CorridorTableError(f"{path}, line {line}: not a number") from exc
-            if not (0 <= low < high and math.isfinite(high)):
-                raise CorridorTableError(
-                    f"{path}, line {line}: the age bin needs 0 <= age_min_days < age_max_days"
-                )
-            if not (width >= 0 and math.isfinite(width)):
-                raise CorridorTableError(
-                    f"{path}, line {line}: half_width_arcsec must be zero or more"
-                )
-            rows.append((line, low, high, width))
+        try:
+            missing = [c for c in COLUMNS if c not in (reader.fieldnames or [])]
+            if missing:
+                raise CorridorTableError(f"{path}: no column {', '.join(missing)}")
+            for record in reader:
+                line = reader.line_num
+                try:
+                    low, high, width = (float(record[c]) for c in COLUMNS)
+                except (TypeError, ValueError) as exc:
+                    raise CorridorTableError(f"{path}, line {line}: not a number") from exc
+                if not (0 <= low < high and math.isfinite(high)):
+                    raise CorridorTableError(
+                        f"{path}, line {line}: the age bin needs 0 <= age_min_days < age_max_days"
+                    )
+                if not (width >= 0 and math.isfinite(width)):
+                    raise CorridorTableError(
+                        f"{path}, line {line}: half_width_arcsec must be zero or more"
+                    )
+                rows.append((line, low, high, width))
+        except csv.Error as exc:
+            # The header or a row that csv cannot parse. reader.line_num stays on the last
+            # line read without error: the reader underneath counts the one that failed.
+            raise CorridorTableError(f"{path}, line {reader.reader.line_num}: {exc}") from exc
     if not rows:
         raise CorridorTableError(f"{path}: no row")
     rows.sort(key=lambda r: r[1])
