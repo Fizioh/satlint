@@ -162,6 +162,10 @@ def _start_time(header: fits.Header, path: str | Path) -> Time:
     try:
         if "DATE-BEG" in header:
             t = Time(header["DATE-BEG"], format="isot", scale=scale)
+        elif "EXPSTART" in header and str(header.get("TELESCOP", "")).strip().upper() == "HST":
+            # HST drops the fraction of a second in TIME-OBS and keeps it in EXPSTART (MJD, UTC).
+            # str(): a keyword without a value must be a ValueError here, not a TypeError.
+            t = Time(float(str(header["EXPSTART"])), format="mjd", scale=scale)
         elif "DATE-OBS" in header:
             value = str(header["DATE-OBS"])
             if "T" not in value and "TIME-OBS" in header:  # old style: date and time apart

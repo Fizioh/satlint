@@ -51,8 +51,8 @@ demo.fits: 2026-03-01T13:19:30.000 UTC, 30 s, Palomar Observatory; 6 objects che
 ```
 
 - The image needs a celestial WCS, an exposure start (`DATE-BEG`, `DATE-OBS`, `SHUTOPEN` or
-  `MJD-OBS`) and an exposure time (`EXPTIME`). The observatory is read from `OBSGEO-*` or
-  `OBSLAT`/`OBSLON`/`OBSALT`, or recognised from
+  `MJD-OBS`; `EXPSTART` for HST) and an exposure time (`EXPTIME`). The observatory is read
+  from `OBSGEO-*` or `OBSLAT`/`OBSLON`/`OBSALT`, or recognised from
   `TELESCOP`/`INSTRUME` for ZTF (Palomar), DECam (Cerro Tololo) and HST; otherwise give it
   with `--site LAT,LON,HEIGHT`.
 - `--elements FILE` uses a two- or three-line element file instead of downloading elements

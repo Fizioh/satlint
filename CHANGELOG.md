@@ -35,6 +35,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   aside, as the protocol says.
 - Images whose WCS keeps lookup-table distortions in other extensions (HST `_flc` files)
   are read with them, instead of failing with "no celestial WCS".
+- HST exposures start at `EXPSTART`, no longer up to one second early: `TIME-OBS`, used
+  until now, has no fraction of a second.
 - Downloads of orbital elements are retried once after a 502, 503 or 504 answer, as after a
   timeout: SatChecker returns these during short outages.
 - Saturated stars no longer give false streaks when the header gives the saturation level

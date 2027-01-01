@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from satlint.fits import CTIO, PALOMAR, FitsMetadataError, Site, read_exposure
+from satlint.fits import CTIO, HST, PALOMAR, FitsMetadataError, Site, read_exposure
 
 from .conftest import make_header
 
@@ -104,6 +104,62 @@ def test_finds_the_image_extension_and_reads_time_from_primary(tmp_path):
     assert exp.hdu == 1
     assert exp.shape == (100, 200)
     assert exp.site == CTIO
+
+
+@pytest.fixture
+def write_acs_like(tmp_path):
+    """Write an image laid out like an HST ACS file: time and telescope in the primary HDU,
+    image in an extension. Keyword arguments change the primary header."""
+
+    def _write(**keywords):
+        primary = fits.PrimaryHDU()
+        # Values from a real ACS header: j94f05bgq_flt.fits, in astropy's WCS test data.
+        primary.header["TELESCOP"] = "HST"
+        primary.header["INSTRUME"] = "ACS"
+        primary.header["DATE-OBS"] = "2005-03-07"
+        primary.header["TIME-OBS"] = "06:51:26"
+        primary.header["EXPTIME"] = 400.0
+        for key, value in keywords.items():
+            primary.header[key.replace("_", "-")] = value
+        ext = fits.ImageHDU(np.zeros((100, 200), np.float32), header=make_header(shape=(100, 200)))
+        path = tmp_path / "acs.fits"
+        fits.HDUList([primary, ext]).writeto(path)
+        return path
+
+    return _write
+
+
+ACS_EXPSTART = 53436.28571938  # same real header: 0.154 s after DATE-OBS and TIME-OBS
+
+
+@pytest.mark.parametrize(
+    ("keywords", "start"),
+    [
+        ({"EXPSTART": ACS_EXPSTART}, "2005-03-07T06:51:26.154"),
+        ({}, "2005-03-07T06:51:26.000"),
+        (
+            {"EXPSTART": ACS_EXPSTART, "DATE_BEG": "2005-03-07T06:51:27"},
+            "2005-03-07T06:51:27.000",
+        ),
+    ],
+    ids=["expstart", "no expstart", "date-beg first"],
+)
+def test_hst_start_comes_from_expstart(write_acs_like, keywords, start):
+    exposure = read_exposure(write_acs_like(**keywords))
+    assert exposure.hdu == 1
+    assert exposure.site == HST
+    assert exposure.start.isot == start
+
+
+def test_expstart_is_ignored_for_other_telescopes(write_acs_like):
+    path = write_acs_like(TELESCOP="P48", INSTRUME="ZTF", EXPSTART=ACS_EXPSTART)
+    assert read_exposure(path).start.isot == "2005-03-07T06:51:26.000"
+
+
+@pytest.mark.parametrize("value", ["unknown", None], ids=["text", "no value"])
+def test_unreadable_hst_expstart_is_an_error(write_acs_like, value):
+    with pytest.raises(FitsMetadataError, match="cannot read the exposure start"):
+        read_exposure(write_acs_like(EXPSTART=value))
 
 
 def test_image_without_wcs_is_an_error(tmp_path):
